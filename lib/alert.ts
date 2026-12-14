@@ -1,5 +1,6 @@
 import "server-only";
 import { pushTargets, sendPush } from "./push";
+import { GARMIN_DOWN } from "./garmin";
 
 /**
  * Fejlovervågning: sender en push-besked til administratoren (ADMIN_USER_ID),
@@ -18,3 +19,9 @@ export async function alertAdmin(title: string, body: string) {
 
 /** Fejl, der skyldes brugerens egen nøgle (udløbet/slettet). Brugeren får selv besked. */
 export const isKeyProblem = (msg: string) => /afviste nøglen|nøgle.*udløb/i.test(msg);
+
+/** Midlertidig fejl hos Garmin (nede, timeout). Ingen alarm – næste hentning prøver igen. */
+export const isTransient = (msg: string) => msg.includes(GARMIN_DOWN);
+
+/** Skal administratoren have en alarm for denne hentningsfejl? */
+export const shouldAlert = (msg: string) => !isKeyProblem(msg) && !isTransient(msg);

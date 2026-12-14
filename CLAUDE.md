@@ -13,7 +13,8 @@ Garmin-træningsdashboard til familien. Brugere opretter sig selv, indsætter de
 - **Database:** Supabase-projektet `garmin-kold` (ref `wpwuxljlavojxhlqugyb`). Det er separat fra SVAGA og må ikke slås sammen.
 - **Cron (vercel.json):**
   - `/api/cron/daily` kl. 05 UTC: henter data og sender push om udløbende nøgler.
-  - `/api/cron/weekly` søndag kl. 17 UTC: ugepush med km og "x af y pas gennemført".
+  - `/api/cron/weekly` søndag (to job, 16 og 17 UTC; kun det, der rammer kl. 18 dansk tid, sender): ugepush med km og "x af y pas gennemført".
+- **Morgenbesked:** Supabase pg_cron-jobbet `kold-morning` kører hvert kvarter og kalder `/api/cron/morning` via pg_net, men kun når `private.morning_due()` finder nogen. Det kalder med `private.config.morning_secret`, som ruten tjekker med `morning_token_ok`. `morning_claim` markerer `morning_sent_on`. Brugeren vælger `profiles.morning_time` (hele kvarterer 04–12).
 
 ## Sikkerhedsmodel (vigtig)
 
@@ -21,6 +22,8 @@ Garmin-træningsdashboard til familien. Brugere opretter sig selv, indsætter de
   - `sync_claim`, `sync_targets`, `sync_ingest`
   - `push_targets`, `push_remove`
   - `week_summary`, `plan_week_status`, `key_expiry_targets`
+  - `morning_claim`, `morning_data`, `morning_token_ok`
+- `delete_my_account()` kan kun kaldes af `authenticated` og sletter kun `auth.uid()`.
 - RPC'erne kan kun kaldes af `anon` og kun med hemmeligheden.
 - Garmin-nøgler AES-GCM-krypteres med `GARMIN_ENC_KEY` (`lib/crypto.ts`) og ligger i `private.garmin_keys`.
 - Brugerdata beskyttes af RLS (egen `user_id`). `authenticated` må kun opdatere udvalgte kolonner i `profiles` og kun `day` i `plan_sessions`.

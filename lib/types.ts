@@ -20,7 +20,16 @@ export type Activity = {
   z4_s: number | null;
   z5_s: number | null;
   elevation_gain: number | null;
+  /** Garmins "anstrengelse" efter aktiviteten (1–10), hvis brugeren har udfyldt den. */
+  rpe?: number | null;
+  /** Garmins "hvordan havde du det" (0, 25, 50, 75, 100). */
+  feel?: number | null;
 };
+
+export type Checkin = { day: string; score: number; note: string | null };
+export const SCORE_LABEL: Record<number, string> = { 1: "Helt flad", 2: "Træt", 3: "Okay", 4: "Frisk", 5: "Super frisk" };
+export const FEEL_LABEL: Record<number, string> = { 0: "Meget svag", 25: "Svag", 50: "Normal", 75: "Stærk", 100: "Meget stærk" };
+export const feelLabel = (v: number | null | undefined) => (v === null || v === undefined ? null : FEEL_LABEL[Math.round(v / 25) * 25] ?? null);
 
 export type Daily = {
   day: string;

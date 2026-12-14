@@ -11,15 +11,39 @@ export class GarminError extends Error {
   }
 }
 
+/** Fælles tekst for midlertidige fejl hos Garmin (5xx, 429, ingen forbindelse). Genkendes af isTransient i lib/alert.ts. */
+export const GARMIN_DOWN = "Garmin svarer ikke lige nu";
+const downMsg = (status?: number) => `${GARMIN_DOWN}${status ? ` (fejl ${status})` : ""}. Der prøves igen ved næste hentning.`;
+const transient = (status: number) => status >= 500 || status === 429;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** fetch med op til to nye forsøg ved midlertidige fejl (fx 504 fra Garmins login). */
+async function fetchRetry(url: string | URL, init: RequestInit): Promise<Response> {
+  const waits = [1500, 4000];
+  for (let i = 0; ; i++) {
+    let res: Response | null = null;
+    try {
+      res = await fetch(url, init);
+    } catch (e) {
+      if (i >= waits.length) throw new GarminError(downMsg());
+      console.error("Garmin fetch", String(url).replace(/\?.*/, ""), e instanceof Error ? e.message : e);
+    }
+    if (res && (!transient(res.status) || i >= waits.length)) return res;
+    if (res) await res.body?.cancel().catch(() => {});
+    await sleep(waits[i]);
+  }
+}
+
 /** Bytter den personlige API-nøgle til et adgangstoken (gyldigt 24 timer).
  *  Garmin svarer 406, hvis vi kræver JSON, så vi accepterer alle formater og læser svaret fleksibelt. */
 export async function getAccessToken(apiKey: string) {
-  const res = await fetch(TOKEN_URL, { method: "POST", headers: { Authorization: `ApiKey ${apiKey.trim()}`, Accept: "*/*" }, cache: "no-store" });
+  const res = await fetchRetry(TOKEN_URL, { method: "POST", headers: { Authorization: `ApiKey ${apiKey.trim()}`, Accept: "*/*" }, cache: "no-store" });
   const text = await res.text();
   if (!res.ok) {
     console.error("Garmin token", res.status, res.headers.get("content-type"), text.slice(0, 300));
     if (res.status === 401 || res.status === 403) throw new GarminError("Garmin afviste nøglen. Den er måske udløbet eller slettet – lav en ny under Min profil.", res.status);
-    throw new GarminError(`Garmin svarede ${res.status} ved login${text ? `: ${text.slice(0, 120)}` : ""}`, res.status);
+    if (transient(res.status)) throw new GarminError(downMsg(res.status), res.status);
+    throw new GarminError(`Garmin svarede ${res.status} ved login`, res.status);
   }
   const token = extractToken(text);
   if (!token) {
@@ -64,11 +88,11 @@ export class GarminClient {
   async get<T>(path: string, params?: Record<string, string | number | boolean>): Promise<T> {
     const u = new URL(BASE + path);
     for (const [k, v] of Object.entries(params ?? {})) u.searchParams.set(k, String(v));
-    const res = await fetch(u, { headers: { Authorization: `Bearer ${this.token}`, Accept: "application/json, */*;q=0.8" }, cache: "no-store" });
+    const res = await fetchRetry(u, { headers: { Authorization: `Bearer ${this.token}`, Accept: "application/json, */*;q=0.8" }, cache: "no-store" });
     if (res.status === 204) return null as T;
     if (!res.ok) {
       console.error("Garmin", path, res.status);
-      throw new GarminError(`Garmin ${path} svarede ${res.status}`, res.status);
+      throw new GarminError(transient(res.status) ? downMsg(res.status) : `Garmin ${path} svarede ${res.status}`, res.status);
     }
     const text = await res.text();
     return (text ? JSON.parse(text) : null) as T;
@@ -86,6 +110,16 @@ export class GarminClient {
     return map;
   }
 
+  /** RPE (Garmin gemmer 10–100 → 1–10) og "følelse" (0–100) fra aktivitetens detaljer. */
+  async selfEvaluation(activityId: number): Promise<SelfEvaluation> {
+    const d = await this.get<{ summaryDTO?: { directWorkoutRpe?: number; directWorkoutFeel?: number } }>(`/activity-service/activity/${activityId}`);
+    const r = d?.summaryDTO?.directWorkoutRpe, f = d?.summaryDTO?.directWorkoutFeel;
+    return {
+      rpe: typeof r === "number" && r > 0 ? Math.min(10, Math.max(1, Math.round(r / 10))) : null,
+      feel: typeof f === "number" && f >= 0 && f <= 100 ? Math.round(f) : null,
+    };
+  }
+
   async activities(startDate: string, endDate: string) {
     const out: GarminActivity[] = [];
     const limit = 99;
@@ -99,6 +133,9 @@ export class GarminClient {
     return out;
   }
 }
+
+/** Brugerens egen vurdering efter aktiviteten. Ligger kun i detaljerne for den enkelte aktivitet. */
+export type SelfEvaluation = { rpe: number | null; feel: number | null };
 
 export type GarminActivity = {
   activityId: number;
@@ -143,6 +180,8 @@ export type ActivityRow = {
   z4_s: number | null;
   z5_s: number | null;
   elevation_gain: number | null;
+  rpe?: number | null;
+  feel?: number | null;
 };
 
 const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);

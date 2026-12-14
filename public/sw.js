@@ -1,9 +1,25 @@
-// Service worker: gør appen installerbar og viser push-påmindelser.
+// Service worker: gør appen installerbar, viser push-påmindelser og viser Oversigt/Program offline.
 const CACHE = "koldplus-v1";
+// Sider med brugerens egne data. Slettes, når brugeren logger ud (eller ender på /login).
+const PAGES = "koldplus-pages-v1";
+const OFFLINE_PATHS = ["/", "/program"];
+
+const clearPages = () => caches.delete(PAGES);
+
+const OFFLINE_HTML =
+  '<!doctype html><html lang="da"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Offline · KOLD+</title>' +
+  '<body style="font-family:-apple-system,system-ui,sans-serif;background:#F3F6F8;display:grid;place-items:center;min-height:100vh;margin:0;color:#1E2A31">' +
+  '<div style="text-align:center;padding:24px;max-width:360px"><h1 style="margin:0 0 8px">Ingen forbindelse</h1>' +
+  '<p style="color:#5b6670">Denne side er ikke gemt til offline brug. Oversigten og programmet kan ses uden net, hvis du har åbnet dem før på denne enhed.</p>' +
+  '<p><a href="/" style="color:#1E2A31;font-weight:600">Oversigt</a> · <a href="/program" style="color:#1E2A31;font-weight:600">Program</a></p></div>';
+
+self.addEventListener("message", (e) => {
+  if (e.data === "clear-pages") e.waitUntil(clearPages());
+});
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== PAGES).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 self.addEventListener("fetch", (e) => {
@@ -20,10 +36,28 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (req.mode === "navigate") {
-    e.respondWith(fetch(req).catch(() => new Response(
-      '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="font-family:-apple-system,sans-serif;background:#F3F6F8;display:grid;place-items:center;min-height:100vh;color:#1E2A31"><div style="text-align:center"><h1>Ingen forbindelse</h1><p>Appen kræver internet. Prøv igen om lidt.</p></div>',
-      { headers: { "Content-Type": "text/html; charset=utf-8" } },
-    )));
+    e.respondWith((async () => {
+      try {
+        const res = await fetch(req);
+        const final = new URL(res.url || req.url);
+        if (final.pathname.startsWith("/login")) {
+          // Logget ud, udløbet eller slettet: ingen gemte data må blive liggende.
+          e.waitUntil(clearPages());
+        } else if (res.ok && !res.redirected && OFFLINE_PATHS.includes(url.pathname) && (res.headers.get("content-type") || "").includes("text/html")) {
+          const copy = res.clone();
+          e.waitUntil(caches.open(PAGES).then((c) => c.put(url.pathname + url.search, copy)));
+        }
+        return res;
+      } catch {
+        const c = await caches.open(PAGES);
+        const hit = (await c.match(url.pathname + url.search, { ignoreVary: true })) || (OFFLINE_PATHS.includes(url.pathname) && (await c.match(url.pathname, { ignoreVary: true })));
+        if (!hit) return new Response(OFFLINE_HTML, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+        // Markér siden som gemt udgave, så appen kan vise offline-bjælken med tidspunktet.
+        const saved = hit.headers.get("date") || "";
+        const html = (await hit.text()).replace("<head>", `<head><meta name="kold-offline" content="${saved}">`);
+        return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+      }
+    })());
   }
 });
 

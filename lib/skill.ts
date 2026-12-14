@@ -22,7 +22,7 @@ Denne skill er version ${V}. Rapporten har en linje "KOLD+ skill-version: N" øv
 
 Rapporten har faste afsnit:
 
-- **STATUS**: brugerens egen vurdering lige nu (frisk, træt, travl, syg, skadet, ferie) plus en fri note. Den vejer tungt.
+- **STATUS**: brugerens egen vurdering lige nu (frisk, træt, travl, syg, skadet, ferie) plus en fri note, og **dagsform** fra 1 (helt flad) til 5 (super frisk) for i dag og evt. de seneste 14 dage. Den vejer tungt. Sammenhold en lav dagsform med restitutionslampen og søvnen.
 - **MÅL**: hvad brugeren træner mod (fx et løb og en dato).
 - **KOLD+ PROGRAM** (kun i programtilstand): brugerens rammer, plan mod faktisk pr. pas for de seneste uger (Gennemført / Gennemført anden dag / Misset / Kommende, plus EKSTRA-pas uden for planen) og de kommende pas i programblokformat.
 - **TRÆNINGSPROGRAM**: program fra brugerens træner eller egen kilde som fri tekst, startdato og hvilken programuge vi er i nu. Programmet kan være skrevet på mange måder. Tolk det fornuftigt, og sig hvis noget er uklart.
@@ -35,7 +35,7 @@ Rapporten har faste afsnit:
 - **Programanmodning** ("=== KOLD+ PROGRAMANMODNING"): lav et nyt program – se afsnittet "Lav et nyt program".
 - **UGEOVERSIGT**: pr. uge og sportsgruppe (Løb, Cykel, Svøm, Styrke, Øvrige): antal, tid (t:mm), km, Garmins træningsbelastning og minutter i pulszone 1–5. Zoneminutterne er summeret fra den faktiske tid i hver zone i hver aktivitet, ikke ud fra gennemsnitspulsen.
 - **KM PR. UGE**: 12 ugers volumen pr. disciplin.
-- **AKTIVITETER**: hver aktivitet de seneste 28 dage med tid, distance, tempo/fart, puls, zoner, belastning og Training Effect.
+- **AKTIVITETER**: hver aktivitet de seneste 28 dage med tid, distance, tempo/fart, puls, zoner, belastning og Training Effect. Nogle har også **RPE** (brugerens egen anstrengelse 1–10, angivet på uret) og **følelse** (meget svag – meget stærk). Brug dem: høj RPE ved lav puls kan betyde træthed eller sygdom på vej; et "roligt" pas med RPE 7+ var ikke roligt for brugeren.
 - **RESTITUTION** og **DAGLIGT**: hvilepuls, HRV, søvn, søvnscore, Body Battery ved opvågning, stress og skridt.
 
 Den indeværende uge er ufærdig. Sammenlign den aldrig direkte med hele uger uden at sige det.
@@ -117,9 +117,10 @@ ${FENCE}
 VERSION;${V}
 dato;sport;titel;minutter;km;intensitet;note
 FASE;2027-01-04;Opbygning 1;Mere volumen på cykel, ét tempopas
-2027-01-04;Løb;Rolig tur;45;8;Z2;Snakketempo
-2027-01-06;Løb;Intervaller 6x3 min;55;10;Z4;2 min jog-pause
-2027-01-09;Cykel;Lang tur;120;50;Z2;
+2027-01-04;Løb;Rolig tur;45;8;Z2;Snakketempo;
+2027-01-06;Løb;Intervaller 6x3 min;55;10;Z4;Hold farten jævn;15 min Z1-2 opvarmning > 6x3 min Z4 med 2 min jog > 10 min Z1 nedjog
+2027-01-07;Styrke;Styrke helkrop;40;;;Tunge løft, lav volumen;10 min mobilitet > 3x8 squat > 3x8 rumænsk dødløft > 3x10 udfald > 3x30 s planke
+2027-01-09;Cykel;Lang tur;120;50;Z2;;
 === SLUT PROGRAM ===
 ${FENCE}
 
@@ -128,6 +129,7 @@ Regler:
 - Én FASE-linje pr. uge (FASE;mandagens dato;fasenavn;ugens fokus), fx Grundtræning 1, Opbygning 2, Aflastning, Top, Nedtrapning, Løbsuge. Appen viser fasen og sender den med i rapporten, så forløbet bevares.
 - Én linje pr. pas. Hviledage udelades. To pas samme dag = to linjer.
 - dato = ÅÅÅÅ-MM-DD (rigtige kalenderdatoer – tjek ugedagene). sport = Løb, Cykel, Svøm, Styrke eller Øvrige (yoga, mobilitet mv.).
+- struktur = passets dele i rækkefølge, adskilt af " > " (fx "15 min Z1-2 opvarmning > 6x3 min Z4 med 2 min jog > 10 min Z1 nedjog"). Skriv struktur på alle intervalpas, tempopas, bakkepas og styrkepas. Rolige pas kan have tom struktur. Appen viser delene som en liste, når brugeren trykker på passet.
 - minutter = samlet varighed som heltal. km kan være tom (fx styrke). intensitet = Z1–Z5 eller fx "Z2 + 4x30 s". note = kort instruktion; brug ikke semikolon i teksten.
 - Appen erstatter kun pas i de datoer, blokken dækker. Ved den ugentlige justering skal blokken derfor dække hele næste uge (mandag–søndag), også de pas der ikke ændres.
 

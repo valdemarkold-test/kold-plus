@@ -24,6 +24,18 @@
         "3010"
       ],
       "port": 3010
+    },
+    {
+      "name": "garmin-prod",
+      "runtimeExecutable": "/Users/valdemarkold/.local/node/bin/node",
+      "runtimeArgs": [
+        "/Users/valdemarkold/Coding/Claude-Garmin/node_modules/next/dist/bin/next",
+        "start",
+        "/Users/valdemarkold/Coding/Claude-Garmin",
+        "-p",
+        "3011"
+      ],
+      "port": 3011
     }
   ]
 }

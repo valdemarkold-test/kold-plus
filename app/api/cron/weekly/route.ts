@@ -5,7 +5,7 @@ import { syncUser } from "@/lib/sync";
 import { pushTargets, sendPush, type PushTarget } from "@/lib/push";
 import { isoWeek, todayIso, weekStart } from "@/lib/dates";
 import { SPORT_LABEL, SPORTS, type Sport } from "@/lib/sport";
-import { alertAdmin, isKeyProblem } from "@/lib/alert";
+import { alertAdmin, shouldAlert } from "@/lib/alert";
 
 /**
  * Søndag kl. 18 dansk tid: henter ugens data og sender en påmindelse om at kigge ugen igennem.
@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
     if (k) {
       await db.rpc("sync_claim", { p_secret: secret, p_user: userId, p_min_seconds: 0 });
       const r = await syncUser(userId, k.cipher, k.last_sync_at);
-      if (!r.ok && !isKeyProblem(r.message)) await alertAdmin("KOLD+: hentning fejlede (ugejob)", `${userId.slice(0, 8)}: ${r.message}`);
+      if (!r.ok && shouldAlert(r.message)) await alertAdmin("KOLD+: hentning fejlede (ugejob)", `${userId.slice(0, 8)}: ${r.message}`);
     }
     const { data: rows } = await db.rpc("week_summary", { p_secret: secret, p_user: userId, p_from: monday });
     const parts = ((rows ?? []) as { sport: Sport; n: number; distance_m: number }[])

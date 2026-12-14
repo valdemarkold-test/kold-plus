@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { createSyncClient, createUserClient, currentUser, syncSecret } from "@/lib/supabase";
 import { SPORTS } from "@/lib/sport";
 import { encrypt } from "@/lib/crypto";
@@ -9,7 +10,7 @@ import { buildReport, type ReportProfile } from "@/lib/report";
 import { parsePlan, type PlanSession, type PlanWeek } from "@/lib/plan";
 import { goalSummary, type PlanSetup } from "@/lib/setup";
 import { addDays, todayIso } from "@/lib/dates";
-import { STATUS_LABEL, type Activity, type Daily, type Profile } from "@/lib/types";
+import { STATUS_LABEL, type Activity, type Checkin, type Daily, type Profile } from "@/lib/types";
 
 export type ActionState = { ok?: boolean; error?: string; message?: string };
 
@@ -80,7 +81,6 @@ export async function saveProfile(_: ActionState, form: FormData): Promise<Actio
     const v = String(form.get(k) ?? "").trim();
     return v || null;
   };
-  const status = String(form.get("status") ?? "normal");
   const { error } = await me.db
     .from("profiles")
     .update({
@@ -88,8 +88,6 @@ export async function saveProfile(_: ActionState, form: FormData): Promise<Actio
       goal: str("goal"),
       program: str("program"),
       program_start: str("program_start"),
-      status: status in STATUS_LABEL ? status : "normal",
-      status_note: str("status_note"),
     })
     .eq("user_id", me.user.id);
   if (error) return { error: error.message };
@@ -98,24 +96,42 @@ export async function saveProfile(_: ActionState, form: FormData): Promise<Actio
 }
 
 /** "Generer rapport" (kind=report) eller "Lav program med Claude" (kind=program): returnerer plain tekst, som klienten kopierer. */
+/** Gemmer dagens dagsform (1–5, valgfri status og note) og laver derefter rapporten. */
+export async function checkinAndReport(input: { score: number; status?: string; note?: string }): Promise<{ text?: string; error?: string }> {
+  const me = await currentUser();
+  if (!me) return { error: "Du er ikke logget ind." };
+  const score = Math.round(Number(input.score));
+  if (!(score >= 1 && score <= 5)) return { error: "Vælg en dagsform fra 1 til 5." };
+  const note = input.note?.trim().slice(0, 300) || null;
+  const status = input.status && input.status in STATUS_LABEL ? input.status : "normal";
+  const [{ error: e1 }, { error: e2 }] = await Promise.all([
+    me.db.from("checkins").upsert({ day: todayIso(), score, note, updated_at: new Date().toISOString() }, { onConflict: "user_id,day" }),
+    me.db.from("profiles").update({ status, status_note: note }).eq("user_id", me.user.id),
+  ]);
+  if (e1 || e2) return { error: (e1 ?? e2)!.message };
+  revalidatePath("/", "layout");
+  return generateReport("report");
+}
+
 export async function generateReport(kind: "report" | "program" = "report"): Promise<{ text?: string; error?: string }> {
   const me = await currentUser();
   if (!me) return { error: "Du er ikke logget ind." };
   const today = todayIso();
   const since = addDays(today, -7 * 13);
   const loadFrom = addDays(today, -180);
-  const [p, a, d, l, pl, pw] = await Promise.all([
+  const [p, a, d, l, pl, pw, ci] = await Promise.all([
     me.db.from("profiles").select("*").eq("user_id", me.user.id).single(),
     me.db.from("activities").select("*").gte("start_local", since).order("start_local"),
     me.db.from("daily_metrics").select("*").gte("day", addDays(today, -60)).order("day"),
     me.db.from("activities").select("start_local, training_load").gte("start_local", loadFrom),
     me.db.from("plan_sessions").select("*").order("day").order("id"),
     me.db.from("plan_weeks").select("week_start, phase, focus").order("week_start"),
+    me.db.from("checkins").select("day, score, note").gte("day", addDays(today, -13)).order("day"),
   ]);
   if (p.error || !p.data) return { error: "Kunne ikke læse din profil." };
   const prof = p.data as ReportProfile;
   if (kind === "program" && !prof.goal?.trim()) return { error: "Skriv dit mål under Min profil først." };
-  return { text: buildReport(prof, (a.data ?? []) as Activity[], (d.data ?? []) as Daily[], l.data ?? [], loadFrom, (pl.data ?? []) as PlanSession[], kind, (pw.data ?? []) as PlanWeek[]) };
+  return { text: buildReport(prof, (a.data ?? []) as Activity[], (d.data ?? []) as Daily[], l.data ?? [], loadFrom, (pl.data ?? []) as PlanSession[], kind, (pw.data ?? []) as PlanWeek[], (ci.data ?? []) as Checkin[]) };
 }
 
 /** Vælger om brugeren vil have feedback alene eller et KOLD+ program, og gemmer ønsker/rammer. */
@@ -148,7 +164,7 @@ export async function savePlanSetup(setup: PlanSetup): Promise<ActionState> {
 
 /** Indlæser programblokken fra Claude. Erstatter kun pas i de datoer, blokken dækker. */
 export type ImportUndo = { from: string; to: string; weekStarts: string[]; sessions: PlanSession[]; weeks: PlanWeek[] };
-const SESSION_COLS = "day, sport, title, duration_min, distance_km, intensity, notes";
+const SESSION_COLS = "day, sport, title, duration_min, distance_km, intensity, notes, structure";
 
 /** Indlæser programblokken fra Claude. Returnerer de pas, der blev udskiftet, så importen kan fortrydes. */
 export async function importPlan(text: string): Promise<ActionState & { undo?: ImportUndo }> {
@@ -183,7 +199,7 @@ export async function undoImport(u: ImportUndo): Promise<ActionState> {
   if (!D.test(u.from) || !D.test(u.to) || !u.weekStarts.every((w) => D.test(w))) return { error: "Ugyldige data" };
   const sessions: PlanSession[] = u.sessions
     .filter((x) => D.test(x.day) && x.day >= u.from && x.day <= u.to && SPORTS.includes(x.sport))
-    .map((x) => ({ day: x.day, sport: x.sport, title: String(x.title).slice(0, 120), duration_min: x.duration_min, distance_km: x.distance_km, intensity: x.intensity, notes: x.notes }));
+    .map((x) => ({ day: x.day, sport: x.sport, title: String(x.title).slice(0, 120), duration_min: x.duration_min, distance_km: x.distance_km, intensity: x.intensity, notes: x.notes, structure: x.structure ? String(x.structure).slice(0, 600) : null }));
   const weeks: PlanWeek[] = u.weeks
     .filter((w) => u.weekStarts.includes(w.week_start))
     .map((w) => ({ week_start: w.week_start, phase: String(w.phase).slice(0, 60), focus: w.focus }));
@@ -246,6 +262,39 @@ export async function removePushSubscription(endpoint: string): Promise<ActionSt
   const me = await currentUser();
   if (!me) return { error: "Du er ikke logget ind." };
   await me.db.from("push_subscriptions").delete().eq("endpoint", endpoint);
+  revalidatePath("/profil");
+  return { ok: true };
+}
+
+/** Sletter brugerens konto og alle data permanent. Kræver, at brugeren har skrevet SLET. */
+export async function deleteAccount(confirmText: string): Promise<ActionState> {
+  if (confirmText.trim().toUpperCase() !== "SLET") return { error: "Skriv SLET for at bekræfte." };
+  const me = await currentUser();
+  if (!me) return { error: "Du er ikke logget ind." };
+  const { error } = await me.db.rpc("delete_my_account");
+  if (error) return { error: "Kontoen kunne ikke slettes: " + error.message };
+  await me.db.auth.signOut().catch(() => {});
+  redirect("/login?slettet=1");
+}
+
+export async function setMorningPush(on: boolean): Promise<ActionState> {
+  const me = await currentUser();
+  if (!me) return { error: "Du er ikke logget ind." };
+  const { error } = await me.db.from("profiles").update({ morning_push: on }).eq("user_id", me.user.id);
+  if (error) return { error: error.message };
+  revalidatePath("/profil");
+  return { ok: true };
+}
+
+/** Tidspunkt for morgenbeskeden (dansk tid), hele kvarterer mellem 04:00 og 12:00. */
+export async function setMorningTime(time: string): Promise<ActionState> {
+  const me = await currentUser();
+  if (!me) return { error: "Du er ikke logget ind." };
+  const m = /^(\d{2}):(\d{2})$/.exec(time);
+  const h = Number(m?.[1]), min = Number(m?.[2]);
+  if (!m || h < 4 || h > 12 || min % 15 !== 0 || (h === 12 && min > 0)) return { error: "Vælg et tidspunkt mellem 04:00 og 12:00." };
+  const { error } = await me.db.from("profiles").update({ morning_time: time + ":00" }).eq("user_id", me.user.id);
+  if (error) return { error: error.message };
   revalidatePath("/profil");
   return { ok: true };
 }

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { movePlanSession } from "@/app/actions";
+import { structureParts } from "@/lib/plan";
 
 export type BoardItem = {
   key: string;
@@ -13,6 +14,8 @@ export type BoardItem = {
   title: string;
   meta: string;
   notes: string | null;
+  /** Passets dele, adskilt af " > ". */
+  structure?: string | null;
   status: "done" | "moved" | "missed" | "upcoming";
   statusTxt: string;
 };
@@ -24,6 +27,11 @@ const ICON = { done: "✓", moved: "✓", missed: "✕", upcoming: "" } as const
 export function WeekBoard({ days, items: initial }: { days: Day[]; items: BoardItem[] }) {
   const [items, setItems] = useState(initial);
   const [drag, setDrag] = useState<{ key: string; x: number; y: number; title: string } | null>(null);
+  const [open, setOpen] = useState<BoardItem | null>(null);
+  const dlg = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (open && dlg.current && !dlg.current.open) dlg.current.showModal();
+  }, [open]);
   const [over, setOver] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [, start] = useTransition();
@@ -70,7 +78,6 @@ export function WeekBoard({ days, items: initial }: { days: Day[]; items: BoardI
   return (
     <>
       {err && <p className="error" role="alert">{err}</p>}
-      <p className="sub drag-hint">Træk i <span aria-hidden>⠿</span> for at flytte et pas til en anden dag.</p>
       <ol className="days">
         {days.map((d) => {
           const list = items.filter((x) => x.day === d.iso);
@@ -84,11 +91,12 @@ export function WeekBoard({ days, items: initial }: { days: Day[]; items: BoardI
               {list.map((it) => (
                 <div key={it.key} className={`sess sport-${it.sport} ${it.extra ? "extra" : it.status}${drag?.key === it.key ? " lifted" : ""}`}>
                   <i className="bar" />
-                  <div className="sess-main">
+                  <button type="button" className="sess-main sess-open" onClick={() => setOpen(it)} aria-haspopup="dialog" aria-label={`Detaljer: ${it.title}`}>
                     <b>{it.title}</b>
                     <small>{it.meta}</small>
                     {it.notes && <p className="note-txt">{it.notes}</p>}
-                  </div>
+                    {structureParts(it.structure).length > 0 && <small className="has-structure">{structureParts(it.structure).length} dele · se detaljer</small>}
+                  </button>
                   <div className="sess-side">
                     {it.extra ? (
                       <span className="st upcoming">+ <small>Ekstra</small></span>
@@ -115,6 +123,24 @@ export function WeekBoard({ days, items: initial }: { days: Day[]; items: BoardI
           );
         })}
       </ol>
+      <dialog ref={dlg} className="sess-dialog" aria-label={open?.title ?? "Pas"} onClose={() => setOpen(null)} onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>
+        {open && (
+          <div className={`sess-detail sport-${open.sport}`}>
+            <button type="button" className="guide-close" onClick={() => dlg.current?.close()} aria-label="Luk">✕</button>
+            <p className="eyebrow"><i className="dot" /> {open.sportLabel}{open.statusTxt ? ` · ${open.statusTxt}` : ""}</p>
+            <h2>{open.title}</h2>
+            <p className="sub">{open.meta}</p>
+            {open.notes && <p>{open.notes}</p>}
+            {structureParts(open.structure).length > 0 ? (
+              <ol className="structure">
+                {structureParts(open.structure).map((s, i) => <li key={i}>{s}</li>)}
+              </ol>
+            ) : (
+              <p className="sub">Ingen opdeling. Følg varighed og intensitet ovenfor.</p>
+            )}
+          </div>
+        )}
+      </dialog>
       {drag && <div className="ghost" style={{ left: drag.x, top: drag.y }}>{drag.title}</div>}
     </>
   );

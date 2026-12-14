@@ -7,8 +7,6 @@ import { SPORT_LABEL, SPORTS } from "@/lib/sport";
 import { matchWeek, STATUS_TXT, type PlanSession, type PlanWeek } from "@/lib/plan";
 import type { Activity } from "@/lib/types";
 import { Header } from "@/components/Header";
-import { ReportButton } from "@/components/ReportButton";
-import { ImportPlan } from "./ImportPlan";
 import { WeekBoard, type BoardItem } from "./WeekBoard";
 
 export const metadata: Metadata = { title: "Program" };
@@ -29,6 +27,7 @@ export default async function ProgramPage({ searchParams }: { searchParams: Prom
     me.db.from("plan_sessions").select("*").order("day").order("id").returns<PlanSession[]>(),
     me.db.from("plan_weeks").select("week_start, phase, focus").returns<PlanWeek[]>(),
   ]);
+  if (!profile) redirect("/auth/ud");
   const phaseOf = new Map((phases ?? []).map((w) => [w.week_start, w]));
   const sessions = all ?? [];
 
@@ -43,12 +42,7 @@ export default async function ProgramPage({ searchParams }: { searchParams: Prom
             <div className="lock" aria-hidden>
               <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
             </div>
-            <h2>{feedback ? "Du bruger KOLD+ til feedback" : "Du har ikke et program endnu"}</h2>
-            <p className="sub">
-              {feedback
-                ? "Har du en træner eller dit eget program, skal du ikke gøre noget – du får feedback via rapporten. Vil du have Claude til at lave et program frem mod dit mål, så sæt det op her."
-                : "Svar på nogle få spørgsmål om dit mål og din hverdag. Claude laver programmet, og du ser det her uge for uge."}
-            </p>
+            <h2>{feedback ? "Du får kun feedback" : "Intet program endnu"}</h2>
             <Link className="btn btn-primary" href="/program/opsaet">Opsæt program</Link>
           </div>
         </main>
@@ -85,6 +79,7 @@ export default async function ProgramPage({ searchParams }: { searchParams: Prom
       title: r.title,
       meta: [SPORT_LABEL[r.sport], r.duration_min ? hm(r.duration_min) : "", r.distance_km ? `${f1(Number(r.distance_km))} km` : "", r.intensity ?? ""].filter(Boolean).join(" · "),
       notes: r.notes,
+      structure: r.structure ?? null,
       status: r.status,
       statusTxt: r.status === "moved" && r.activity ? `Lavet ${dayLabel(r.activity.start_local.slice(0, 10)).split(" ")[0]}` : STATUS_TXT[r.status],
     })),
@@ -117,13 +112,8 @@ export default async function ProgramPage({ searchParams }: { searchParams: Prom
       <Header />
       <main>
         <div className="page-head">
-          <div>
-            <p className="eyebrow">{profile.goal ?? "Dit program"}</p>
-            <h1>Program</h1>
-          </div>
-          <div className="actions">
-            <ReportButton />
-          </div>
+          <h1>Program</h1>
+          <Link className="btn" href="/claude">Indlæs nyt ›</Link>
         </div>
 
         <nav className="week-strip" aria-label="Programuger">
@@ -140,7 +130,7 @@ export default async function ProgramPage({ searchParams }: { searchParams: Prom
         <section className="section">
           <div className="section-head">
             <h2>
-              Uge {isoWeek(selected)} <span className="sub">{shortDate(selected)} – {shortDate(weekEnd)}{idx >= 0 ? ` · programuge ${idx + 1} af ${weekStarts.length}` : ""}</span>
+              Uge {isoWeek(selected)} <span className="sub">{shortDate(selected)} – {shortDate(weekEnd)}{idx >= 0 ? ` · ${idx + 1}/${weekStarts.length}` : ""}</span>
             </h2>
             <div className="week-nav">
               <Link className="btn btn-sm" href={`/program?uge=${prev}`} aria-label="Forrige uge">‹</Link>
@@ -164,18 +154,6 @@ export default async function ProgramPage({ searchParams }: { searchParams: Prom
           <WeekBoard key={selected} days={boardDays} items={boardItems} />
         </section>
 
-        <section className="section">
-          <div className="card stack">
-            <h2>Hver uge</h2>
-            <ol className="steps">
-              <li>Tryk <b>Generer rapport</b> søndag og indsæt den i Claude.</li>
-              <li>Claude giver feedback og slutter med næste uges justerede program.</li>
-              <li>Indsæt blokken herunder. Kun de dage, blokken dækker, bliver udskiftet.</li>
-            </ol>
-            <ImportPlan />
-            <p className="sub"><Link href="/program/opsaet">Lav et helt nyt program</Link></p>
-          </div>
-        </section>
       </main>
     </>
   );

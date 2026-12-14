@@ -4,47 +4,30 @@ import { currentUser } from "@/lib/supabase";
 import { addDays, dayLabel, duration, isoWeek, km, shortDate, todayIso, weekStart } from "@/lib/dates";
 import { weekly } from "@/lib/stats";
 import { HAS_KM, SPORTS, SPORT_LABEL } from "@/lib/sport";
-import type { Activity, Daily, Profile } from "@/lib/types";
+import { feelLabel, type Activity, type Checkin, type Daily, type Profile } from "@/lib/types";
 import { formPct, formSeries, formZone } from "@/lib/fitness";
 import { recovery } from "@/lib/recovery";
 import { FormChart } from "@/components/FormChart";
 import { MetricTiles, type Metric } from "@/components/MetricTiles";
-import { matchWeek, STATUS_TXT, type PlanSession } from "@/lib/plan";
+import { matchWeek, STATUS_TXT, structureParts, type PlanSession } from "@/lib/plan";
 import { Header } from "@/components/Header";
 import { RefreshButton } from "@/components/RefreshButton";
 import { ReportButton } from "@/components/ReportButton";
 import { ZoneBar } from "@/components/ZoneBar";
 import { KmChart } from "@/components/KmChart";
 import { InstallHint } from "@/components/InstallHint";
-import type { PlanSetup } from "@/lib/setup";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { GuideSteps } from "@/components/GuideSteps";
-import { CLAUDE_STEPS } from "@/components/guides";
 
 export const dynamic = "force-dynamic";
 const WEEKS = 12;
 
 function syncedLabel(iso: string | null) {
   if (!iso) return "aldrig";
-  return new Intl.DateTimeFormat("da-DK", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Copenhagen" }).format(new Date(iso));
-}
-
-/** "Copenhagen Marathon om 47 dage · uge 9 af 16" ud fra opsætningen og programmets uger. */
-function goalCountdown(p: Profile & { plan_mode: string }, today: string, first: string | null, last: string | null) {
-  const s = (p as { plan_setup?: Partial<PlanSetup> | null }).plan_setup;
-  if (!s?.goalDate || p.plan_mode !== "app") return null;
-  const days = Math.round((Date.parse(s.goalDate) - Date.parse(today)) / 86400000);
-  if (days < 0) return null;
-  const name = s.goalText?.trim() || s.goalType || "Målet";
-  const when = days === 0 ? "er i dag" : days === 1 ? "er i morgen" : `om ${days} dage`;
-  let week = "";
-  if (first && last) {
-    const w0 = weekStart(first), wN = weekStart(last), now = weekStart(today);
-    const total = Math.round((Date.parse(wN) - Date.parse(w0)) / (7 * 86400000)) + 1;
-    const idx = Math.round((Date.parse(now) - Date.parse(w0)) / (7 * 86400000)) + 1;
-    if (idx >= 1 && idx <= total) week = ` · uge ${idx} af ${total}`;
-  }
-  return `${name} ${when}${week}`;
+  const d = new Date(iso);
+  const tz = { timeZone: "Europe/Copenhagen" } as const;
+  const day = new Intl.DateTimeFormat("da-DK", { ...tz, day: "numeric", month: "short" }).format(d);
+  const time = new Intl.DateTimeFormat("da-DK", { ...tz, hour: "2-digit", minute: "2-digit" }).format(d);
+  return `${day} kl. ${time}`;
 }
 
 const LV_ICON = { good: "✓", warn: "!", bad: "✕" } as const;
@@ -60,17 +43,17 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
   const earliest = selected < from ? selected : from;
 
   const loadFrom = addDays(today, -180);
-  const [{ data: profile }, { data: acts }, { data: loads }, { data: daily }, { data: planRows }, { data: soonRows }, { data: firstRow }, { data: lastRow }] = await Promise.all([
+  const [{ data: profile }, { data: acts }, { data: loads }, { data: daily }, { data: planRows }, { data: soonRows }, { data: todayCheckin }] = await Promise.all([
     me.db.from("profiles").select("*").eq("user_id", me.user.id).single<Profile & { plan_mode: string }>(),
     me.db.from("activities").select("*").gte("start_local", earliest).order("start_local", { ascending: false }).returns<Activity[]>(),
     me.db.from("activities").select("start_local, training_load").gte("start_local", loadFrom).returns<{ start_local: string; training_load: number | null }[]>(),
     me.db.from("daily_metrics").select("*").gte("day", addDays(today, -180)).order("day").returns<Daily[]>(),
     me.db.from("plan_sessions").select("*").gte("day", selected).lte("day", addDays(selected, 6)).order("day").order("id").returns<PlanSession[]>(),
     me.db.from("plan_sessions").select("*").gte("day", today).lte("day", addDays(today, 14)).order("day").order("id").returns<PlanSession[]>(),
-    me.db.from("plan_sessions").select("day").order("day").limit(1).returns<{ day: string }[]>(),
-    me.db.from("plan_sessions").select("day").order("day", { ascending: false }).limit(1).returns<{ day: string }[]>(),
+    me.db.from("checkins").select("day, score, note").eq("day", today).maybeSingle<Checkin>(),
   ]);
-  const p = profile!;
+  if (!profile) redirect("/auth/ud");
+  const p = profile;
   const activities = acts ?? [];
   const weeks = weekly(activities, thisWeek, WEEKS);
   const sel = weekly(activities, selected, 1)[0];
@@ -128,7 +111,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
   const nextSession = (soonRows ?? []).find((x) => x.day > today);
   const wp = p.plan_mode === "app" ? matchWeek(planRows ?? [], selActs, today) : null;
   const f1 = (v: number) => v.toLocaleString("da-DK", { maximumFractionDigits: 1 });
-  const countdown = goalCountdown(p, today, firstRow?.[0]?.day ?? null, lastRow?.[0]?.day ?? null);
   const cardSports = SPORTS.filter((s) => s !== "strength" || weeks.some((w) => w.bySport.strength.count > 0));
   const daysLeft = p.key_expires_on ? Math.round((Date.parse(p.key_expires_on) - Date.parse(today)) / 86400000) : null;
 
@@ -138,22 +120,20 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
       <main>
         <div className="page-head">
           <div>
-            <p className="eyebrow">Senest hentet fra Garmin: {syncedLabel(p.last_sync_at)}{p.key_set && <> <AutoRefresh lastSync={p.last_sync_at} /></>}</p>
-            <h1>Hej {p.display_name ?? "der"}</h1>
+            <p className="eyebrow">Opdateret {syncedLabel(p.last_sync_at)}{p.key_set && <> <AutoRefresh lastSync={p.last_sync_at} /></>}</p>
+            <h1>Hej {p.display_name?.split(" ")[0] ?? "der"}</h1>
           </div>
           <div className="actions">
             <RefreshButton />
-            <ReportButton />
+            <ReportButton checkin={todayCheckin ?? null} status={p.status} />
           </div>
         </div>
 
-        {countdown && <p className="countdown"><span aria-hidden>🏁</span> {countdown}</p>}
         <InstallHint />
         {!p.key_set && (
           <div className="card callout">
             <h2>Forbind dit Garmin-ur</h2>
-            <p>Du skal indsætte din personlige Garmin-nøgle, før der kan hentes data.</p>
-            <Link className="btn btn-primary" href="/profil#noegle">Gå til Min profil</Link>
+            <Link className="btn btn-primary" href="/profil#noegle">Indsæt Garmin-nøgle</Link>
           </div>
         )}
         {p.key_set && daysLeft !== null && daysLeft <= 14 && (
@@ -169,7 +149,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
             <div className="card today-card">
               <div className="section-head">
                 <h2>I dag <span className="sub">{dayLabel(today)}</span></h2>
-                <Link className="sub" href="/program">Se programmet ›</Link>
+                <Link className="sub" href="/program">Program ›</Link>
               </div>
               {todayPlan.rows.length === 0 ? (
                 <p className="today-rest">
@@ -185,6 +165,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
                         <b>{r.title}</b>
                         <small>{[SPORT_LABEL[r.sport], r.duration_min && `${r.duration_min} min`, r.distance_km && `${f1(Number(r.distance_km))} km`, r.intensity].filter(Boolean).join(" · ")}</small>
                         {r.notes && <p className="note-txt">{r.notes}</p>}
+                        {structureParts(r.structure).length > 0 && (
+                          <ol className="structure compact">{structureParts(r.structure).map((s, i) => <li key={i}>{s}</li>)}</ol>
+                        )}
                       </div>
                       {r.status === "done" ? <span className="st done">✓ <small>Gennemført</small></span> : null}
                     </li>
@@ -193,7 +176,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
               )}
               {rec && rec.level !== "good" && todayPlan.rows.some((r) => r.status !== "done") && (
                 <p className={`today-warn ${rec.level}`}>
-                  {LV_ICON[rec.level]} Restitutionen er {rec.level === "bad" ? "rød" : "gul"} i dag. {rec.level === "bad" ? "Overvej at gøre dagens pas roligt eller kortere – eller flyt det." : "Hold de rolige pas rolige, og mærk efter før et hårdt pas."}
+                  {LV_ICON[rec.level]} {rec.level === "bad" ? "Rød restitution – gør passet roligt, kortere eller flyt det." : "Gul restitution – hold det roligt."}
                 </p>
               )}
             </div>
@@ -210,14 +193,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
                     <span className={`lamp ${rec.level}`} aria-hidden>{LV_ICON[rec.level]}</span>
                     <div>
                       <h3>{rec.title}</h3>
-                      <p className="sub">Nat til {dayLabel(rec.day)} sammenlignet med dit normale niveau</p>
+                      <p className="sub">Nat til {dayLabel(rec.day)}</p>
                     </div>
                   </div>
                   <ul className="signals">
                     {rec.signals.map((g) => (
                       <li key={g.key}>
                         <span className={`lv ${g.level}`} aria-label={g.level === "good" ? "fint" : g.level === "warn" ? "obs" : "dårligt"}>{LV_ICON[g.level]}</span>
-                        <span>{g.label}<small>{g.note}</small></span>
+                        <span>{g.label}{g.note && <small>{g.note}</small>}</span>
                         <b>{g.value}</b>
                       </li>
                     ))}
@@ -251,7 +234,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
                     <div><b>{duration(b.duration_s)}</b><small>tid</small></div>
                     {HAS_KM[s] && <div><b>{km(b.distance_m)}</b><small>km</small></div>}
                   </div>
-                  <p className="label">Minutter i pulszoner</p>
+                  <p className="label">Pulszoner</p>
                   <ZoneBar zones={b.zones} />
                 </div>
               );
@@ -262,7 +245,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
             <div className="week-extra">
               {(
                 <div className="card">
-                  <div className="section-head"><h3>Plan for ugen</h3><span className="sub">{wp.pct !== null ? `${wp.pct} % gennemført · ` : ""}<Link href={`/program?uge=${selected}`}>Se i Program ›</Link></span></div>
+                  <div className="section-head"><h3>Plan{wp.pct !== null ? <span className="sub"> · {wp.pct} % gennemført</span> : null}</h3><Link className="sub" href={`/program?uge=${selected}`}>Program ›</Link></div>
                   <ul className="plan-list">
                     {wp.rows.map((r, i) => (
                       <li key={r.id ?? i}>
@@ -288,7 +271,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
           )}
 
           <div className="card list-card">
-            <h3>Aktiviteter i ugen</h3>
+            <h3>Aktiviteter</h3>
             {selActs.length === 0 ? (
               <p className="sub">Ingen aktiviteter.</p>
             ) : (
@@ -298,7 +281,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
                     <span className={`tag tag-${a.sport}`}>{SPORT_LABEL[a.sport]}</span>
                     <div className="act-main">
                       <b>{a.name ?? a.type_key}</b>
-                      <small>{dayLabel(a.start_local.slice(0, 10))} kl. {a.start_local.slice(11, 16)} · {duration(a.duration_s)}{a.distance_m ? ` · ${km(a.distance_m, 2)} km` : ""}{a.avg_hr ? ` · puls ${Math.round(a.avg_hr)}` : ""}</small>
+                      <small>{dayLabel(a.start_local.slice(0, 10))} kl. {a.start_local.slice(11, 16)} · {duration(a.duration_s)}{a.distance_m ? ` · ${km(a.distance_m, 2)} km` : ""}{a.avg_hr ? ` · puls ${Math.round(a.avg_hr)}` : ""}{a.rpe ? ` · anstrengelse ${a.rpe}/10` : ""}{feelLabel(a.feel) ? ` · følelse ${feelLabel(a.feel)!.toLowerCase()}` : ""}</small>
                     </div>
                     <div className="act-zones"><ZoneBar zones={[a.z1_s, a.z2_s, a.z3_s, a.z4_s, a.z5_s].map((v) => v ?? 0)} compact /></div>
                   </li>
@@ -309,7 +292,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
         </section>
 
         <section className="section">
-          <div className="section-head"><h2>Træning pr. uge <span className="sub">seneste uger</span></h2></div>
+          <div className="section-head"><h2>Træning pr. uge</h2></div>
           <div className="card">
             <KmChart
               rows={weeks.map((w) => ({
@@ -323,7 +306,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
 
         {hasLoad && (
           <section className="section">
-            <div className="section-head"><h2>Fitness og træthed <span className="sub">seneste 12 uger</span></h2></div>
+            <div className="section-head"><h2>Fitness og træthed</h2></div>
             <div className="card">
               <p className="sub form-text"><b>{zone.label}:</b> {zone.text}</p>
               <FormChart points={series.slice(-84).map((d) => ({ ...d, label: shortDate(d.day) }))} />
@@ -335,13 +318,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
           </section>
         )}
 
-        <section className="section">
-          <div className="card claude">
-            <h2>Få feedback fra Claude</h2>
-            <p className="sub">Tryk <b>Generer rapport</b> øverst, start en ny chat i Claude, og indsæt rapporten. Første gang skal du installere KOLD+ skillen i Claude.</p>
-            <GuideSteps summary="Sådan kommer du i gang med Claude" steps={CLAUDE_STEPS} />
-          </div>
-        </section>
       </main>
     </>
   );

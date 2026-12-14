@@ -1,7 +1,7 @@
 import { addDays, isoWeek, minutes, todayIso, weekStart } from "./dates";
 import { HAS_KM, SPORTS, SPORT_LABEL } from "./sport";
 import { weekly } from "./stats";
-import { STATUS_LABEL, type Activity, type Daily, type Profile } from "./types";
+import { feelLabel, SCORE_LABEL, STATUS_LABEL, type Activity, type Checkin, type Daily, type Profile } from "./types";
 import { formPct, formSeries, formZone } from "./fitness";
 import { recovery } from "./recovery";
 import { setupLines, type PlanSetup } from "./setup";
@@ -49,6 +49,7 @@ export function buildReport(
   plan: PlanSession[] = [],
   kind: "report" | "program" = "report",
   phases: PlanWeek[] = [],
+  checkins: Checkin[] = [],
 ) {
   const today = todayIso();
   const thisWeek = weekStart(today);
@@ -75,6 +76,14 @@ export function buildReport(
   L.push("## STATUS (brugerens egen vurdering)");
   L.push(`Status: ${STATUS_LABEL[p.status] ?? p.status}`);
   L.push(`Note: ${p.status_note?.trim() || "–"}`);
+  const ci = [...checkins].sort((a, b) => a.day.localeCompare(b.day));
+  const todayCi = ci.find((c) => c.day === today);
+  L.push(`Dagsform i dag (1–5, hvor 5 er bedst): ${todayCi ? `${todayCi.score} – ${SCORE_LABEL[todayCi.score]}${todayCi.note ? ` (${todayCi.note})` : ""}` : "ikke angivet"}`);
+  const ci14 = ci.filter((c) => c.day >= addDays(today, -13));
+  if (ci14.length > 1) {
+    L.push("Dagsform seneste 14 dage (dato;score;note):");
+    for (const c of ci14) L.push(`${c.day};${c.score};${c.note ?? ""}`);
+  }
   L.push("");
   L.push("## MÅL");
   L.push(p.goal?.trim() || "Ikke angivet");
@@ -188,7 +197,7 @@ export function buildReport(
       a.distance_m ? `${kmTxt(a.distance_m)} km` : null,
     ].filter(Boolean);
     L.push(
-      `- ${parts.join(" | ")}${pace(a)} | puls gns ${opt(a.avg_hr)} maks ${opt(a.max_hr)} | ${zoneTxt(z)} | belastning ${opt(a.training_load)} | TE aerob ${opt(a.aerobic_te)} anaerob ${opt(a.anaerobic_te)}`,
+      `- ${parts.join(" | ")}${pace(a)} | puls gns ${opt(a.avg_hr)} maks ${opt(a.max_hr)} | ${zoneTxt(z)} | belastning ${opt(a.training_load)} | TE aerob ${opt(a.aerobic_te)} anaerob ${opt(a.anaerobic_te)}${a.rpe ? ` | RPE ${a.rpe}/10` : ""}${feelLabel(a.feel) ? ` | følelse ${feelLabel(a.feel)}` : ""}`,
     );
   }
   L.push("");
@@ -210,7 +219,7 @@ export function buildReport(
   if (rec) {
     const lv = { good: "grøn", warn: "gul", bad: "rød" } as const;
     L.push(`## RESTITUTIONSLAMPE (${rec.day}): ${lv[rec.level]} – ${rec.title}`);
-    for (const g of rec.signals) L.push(`- ${g.label}: ${g.value} (${lv[g.level]}; ${g.note})`);
+    for (const g of rec.signals) L.push(`- ${g.label}: ${g.value} (${lv[g.level]}${g.note ? `; ${g.note}` : ""})`);
     L.push("");
   }
   L.push("## RESTITUTION (ugegennemsnit, seneste 4 uger)");
@@ -237,12 +246,13 @@ export function buildReport(
   L.push("");
   if (kind === "program" || appMode) {
     L.push("");
-    L.push("Programblokkens format (én FASE-linje pr. uge, én linje pr. pas, hviledage udelades, dato = ÅÅÅÅ-MM-DD, sport = Løb/Cykel/Svøm/Styrke/Øvrige):");
+    L.push("Programblokkens format (VERSION-linje først, én FASE-linje pr. uge, én linje pr. pas, hviledage udelades, dato = ÅÅÅÅ-MM-DD, sport = Løb/Cykel/Svøm/Styrke/Øvrige, struktur = passets dele adskilt af \" > \"):");
     L.push(PLAN_START);
     L.push(`VERSION;${FORMAT_VERSION}`);
     L.push(PLAN_HEADER);
     L.push(`FASE;${nm};Opbygning 2;Mere volumen, ét tempopas`);
-    L.push(`${nm};Løb;Rolig tur;45;8;Z2;Snakketempo`);
+    L.push(`${nm};Løb;Rolig tur;45;8;Z2;Snakketempo;`);
+    L.push(`${addDays(nm, 2)};Løb;Intervaller 6x3 min;55;10;Z4;Hold farten jævn;15 min Z1-2 opvarmning > 6x3 min Z4 med 2 min jog > 10 min Z1 nedjog`);
     L.push(PLAN_END);
   }
   L.push("=== SLUT PÅ RAPPORT ===");

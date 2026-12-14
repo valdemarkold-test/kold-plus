@@ -11,11 +11,18 @@ export type PlanSession = {
   distance_km: number | null;
   intensity: string | null;
   notes: string | null;
+  /** Passets dele, adskilt af " > ", fx "10 min Z1 opvarmning > 6x3 min Z4 / 2 min jog > 10 min Z1". */
+  structure?: string | null;
 };
 
 export const PLAN_START = "=== KOLD+ PROGRAM ===";
 export const PLAN_END = "=== SLUT PROGRAM ===";
-export const PLAN_HEADER = "dato;sport;titel;minutter;km;intensitet;note";
+export const PLAN_HEADER = "dato;sport;titel;minutter;km;intensitet;note;struktur";
+
+/** Passets dele: "10 min Z1 opvarmning > 6x3 min Z4 / 2 min jog > 10 min Z1" → tre dele. */
+export function structureParts(s: string | null | undefined): string[] {
+  return (s ?? "").split(/\s*>\s*/).map((x) => x.trim()).filter(Boolean);
+}
 export type PlanWeek = { week_start: string; phase: string; focus: string | null };
 
 function sportFrom(s: string): Sport {
@@ -33,7 +40,7 @@ const num = (s: string | undefined) => {
 };
 
 /** Versionen af rapport-, skill- og blokformatet. Hæves, når skillen skal hentes igen. */
-export const FORMAT_VERSION = 2;
+export const FORMAT_VERSION = 3;
 
 export type PlanIssue = { line: number; text: string; reason: string };
 export type ParsedPlan = {
@@ -103,7 +110,7 @@ export function parsePlan(text: string): ParsedPlan {
     if (!DATE.test(head)) { issue(errors, `"${head}" er ikke en dato. Brug ÅÅÅÅ-MM-DD`); continue; }
     if (!realDate(head)) { issue(errors, `Datoen ${head} findes ikke`); continue; }
 
-    const [day, sport = "", title = "", min, km, intensity, ...note] = parts;
+    const [day, sport = "", title = "", min, km, intensity, note, ...rest] = parts;
     if (/^hvile/i.test(sport) || /^hvile/i.test(title)) continue;
     if (!title.trim()) { issue(errors, "Mangler titel (dato;sport;titel;minutter;km;intensitet;note)"); continue; }
     if (!SPORT_WORD.test(sport.trim())) issue(warnings, `Ukendt sport "${sport}" – gemt som Øvrige`);
@@ -117,7 +124,8 @@ export function parsePlan(text: string): ParsedPlan {
       duration_min: m !== null ? Math.round(m) : null,
       distance_km: k,
       intensity: intensity?.trim() || null,
-      notes: note.join("; ").trim().slice(0, 300) || null,
+      notes: note?.trim().slice(0, 300) || null,
+      structure: structureParts(rest.join(" > ")).join(" > ").slice(0, 600) || null,
     });
   }
   return { sessions, weeks, errors, warnings, version, skipped: errors.length };
@@ -153,7 +161,7 @@ export function matchWeek(plan: PlanSession[], acts: Activity[], today: string):
 export const STATUS_TXT: Record<SessionStatus, string> = { done: "Gennemført", moved: "Gennemført (anden dag)", missed: "Misset", upcoming: "Kommende" };
 
 export function planLine(p: PlanSession) {
-  return [p.day, SPORT_LABEL[p.sport], p.title, p.duration_min ?? "", p.distance_km ?? "", p.intensity ?? "", p.notes ?? ""].join(";");
+  return [p.day, SPORT_LABEL[p.sport], p.title, p.duration_min ?? "", p.distance_km ?? "", p.intensity ?? "", p.notes ?? "", p.structure ?? ""].join(";");
 }
 
 export const weeksOf = (sessions: PlanSession[]) => [...new Set(sessions.map((s) => weekStart(s.day)))].sort();

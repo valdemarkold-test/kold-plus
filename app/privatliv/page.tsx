@@ -60,7 +60,8 @@ export default function PrivacyPage() {
 
       <section className="card section">
         <h2>Sletning og dine data</h2>
-        <p>Data gemmes, så længe du har en konto. Vil du have dine data udleveret eller slettet, så skriv til Valdemar, så sker det hurtigt. Du kan også til enhver tid slette din nøgle hos Garmin, så stopper hentningen med det samme.</p>
+        <p>Data gemmes, så længe du har en konto. Under <b>Min profil → Dine data</b> kan du selv downloade alle dine data og slette din konto. Sletningen fjerner alt med det samme og kan ikke fortrydes. Du kan også til enhver tid slette din nøgle hos Garmin, så stopper hentningen.</p>
+        <p>Så du kan se Oversigt og Program uden net, gemmer appen den seneste udgave af de to sider på din egen enhed. Det gemte slettes, når du logger ud.</p>
       </section>
 
       <p className="sub"><Link href="/">Tilbage til KOLD+</Link></p>

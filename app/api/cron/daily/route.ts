@@ -3,7 +3,10 @@ import { timingSafeEqual } from "node:crypto";
 import { createSyncClient, syncSecret } from "@/lib/supabase";
 import { syncUser } from "@/lib/sync";
 import { sendPush, type PushTarget } from "@/lib/push";
-import { alertAdmin, isKeyProblem } from "@/lib/alert";
+import { alertAdmin, isTransient, shouldAlert } from "@/lib/alert";
+
+/** Hvor længe Garmin må være nede (ingen vellykket hentning), før der sendes alarm alligevel. */
+const DOWN_ALERT_HOURS = 24;
 
 /** Dagligt job (Vercel Cron): henter nye Garmin-data for alle brugere med en nøgle. */
 export const dynamic = "force-dynamic";
@@ -26,12 +29,20 @@ export async function GET(req: NextRequest) {
   }
   const results = [];
   const failed: string[] = [];
+  const down: string[] = [];
   for (const t of (data ?? []) as { user_id: string; cipher: string; last_sync_at: string | null }[]) {
     const r = await syncUser(t.user_id, t.cipher, t.last_sync_at);
     results.push({ ok: r.ok, activities: r.activities });
-    if (!r.ok && !isKeyProblem(r.message)) failed.push(`${t.user_id.slice(0, 8)}: ${r.message}`);
+    if (r.ok) continue;
+    if (shouldAlert(r.message)) failed.push(`${t.user_id.slice(0, 8)}: ${r.message}`);
+    // Et enkelt hik hos Garmin giver ingen alarm, men har der ikke været en vellykket hentning i et døgn, skal det vides.
+    else if (isTransient(r.message) && t.last_sync_at && Date.now() - Date.parse(t.last_sync_at) > DOWN_ALERT_HOURS * 3600_000) {
+      const hours = Math.round((Date.now() - Date.parse(t.last_sync_at)) / 3600_000);
+      down.push(`${t.user_id.slice(0, 8)}: intet hentet i ${hours} t`);
+    }
   }
   if (failed.length) await alertAdmin(`KOLD+: hentning fejlede for ${failed.length} bruger${failed.length > 1 ? "e" : ""}`, failed.join(" | "));
+  if (down.length) await alertAdmin("KOLD+: Garmin har ikke svaret i over et døgn", `${down.join(" | ")}. Kører det i flere dage, er det Garmin, der er nede – se connect.garmin.com/status.`);
   // Påmindelse 7 dage, 1 dag og samme dag som Garmin-nøglen udløber.
   let keyPush = 0;
   const { data: exp } = await db.rpc("key_expiry_targets", { p_secret: syncSecret() });

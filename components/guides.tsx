@@ -63,10 +63,10 @@ export const CLAUDE_STEPS: GuideStep[] = [
     image: img("claude-5-upload", 1400, 761, "Siden Upload et plugin i Claude. En pil peger på feltet, hvor man trækker filen ind."),
   },
   {
-    title: <>Udfyld status og mål under <Link href="/profil">Min profil</Link></>,
+    title: <>Skriv dit mål under <Link href="/profil">Min profil</Link></>,
     text: <>Vælg også, om du kun vil have feedback, eller om du vil have et KOLD+ program.</>,
   },
   {
-    title: <>Tryk <b>Generer rapport</b>, start en ny chat i Claude, og indsæt rapporten</>,
+    title: <>Tryk <b>Generer rapport</b>, svar på hvordan du har det, og indsæt rapporten i en ny Claude-chat</>,
   },
 ];

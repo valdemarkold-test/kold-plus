@@ -40,7 +40,7 @@ export function recovery(daily: Daily[]): Recovery | null {
       label: "Hvilepuls",
       value: `${today.resting_hr} slag/min`,
       level: diff >= 7 ? "bad" : diff >= 4 ? "warn" : "good",
-      note: `${diff > 0 ? "+" : ""}${Math.round(diff)} i forhold til dit normale (${Math.round(rhrBase)})`,
+      note: `normalt ${Math.round(rhrBase)}`,
     });
   }
 
@@ -51,13 +51,13 @@ export function recovery(daily: Daily[]): Recovery | null {
       label: "Søvn",
       value: `${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, "0")} t${today.sleep_score ? ` · score ${today.sleep_score}` : ""}`,
       level: h < 5.5 || (today.sleep_score ?? 100) < 50 ? "bad" : h < 6.5 || (today.sleep_score ?? 100) < 65 ? "warn" : "good",
-      note: "Mål: 7–9 timer",
+      note: "",
     });
   }
 
   if (today.body_battery_wake !== null) {
     const v = today.body_battery_wake;
-    signals.push({ key: "bb", label: "Body Battery ved opvågning", value: String(v), level: v < 30 ? "bad" : v < 50 ? "warn" : "good", note: "Over 50 er fint" });
+    signals.push({ key: "bb", label: "Body Battery", value: String(v), level: v < 30 ? "bad" : v < 50 ? "warn" : "good", note: "" });
   }
 
   if (!signals.length) return null;

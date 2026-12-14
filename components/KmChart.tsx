@@ -15,14 +15,16 @@ const UNIT_TXT: Record<Unit, string> = { km: "km", hours: "timer" };
 
 const fmt = (v: number) => v.toLocaleString("da-DK", { maximumFractionDigits: 1 });
 
-function niceMax(v: number) {
-  if (v <= 0) return 10;
-  const p = Math.pow(10, Math.floor(Math.log10(v)));
-  for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p;
-  return 10 * p;
+/** Pænt trin (1, 2, 2,5, 5 × 10^n), så der bliver ca. 4 linjer med runde tal. */
+function niceScale(v: number) {
+  const raw = (v > 0 ? v : 10) / 4;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = ([1, 2, 2.5, 5, 10].find((m) => m * p >= raw) ?? 10) * p;
+  const max = Math.max(step, Math.ceil((v > 0 ? v : 10) / step) * step);
+  return { max, ticks: Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step) };
 }
 
-/** Grupperet søjlediagram pr. uge – kilometer (løb/cykel/svøm) eller timer (inkl. styrke og øvrige). */
+/** Søjlediagram pr. uge: kilometer grupperet (løb/cykel/svøm), timer stablet i én søjle pr. uge (alle discipliner). */
 export function KmChart({ rows: allRows }: { rows: Row[] }) {
   const [hover, setHover] = useState<number | null>(null);
   const [unit, setUnitState] = useState<Unit>("km");
@@ -49,11 +51,12 @@ export function KmChart({ rows: allRows }: { rows: Row[] }) {
   // På smalle skærme vises de seneste 8 uger, så søjlerne ikke bliver for tynde.
   const rows = width < 520 ? allRows.slice(-8) : allRows;
   const W = width, H = width < 520 ? 220 : 260, padL = 36, padR = 4, padT = 12, padB = 26;
-  const max = niceMax(Math.max(...rows.flatMap((r) => SERIES.map((x) => val(r, x.key)))));
+  const stacked = unit === "hours";
+  const total = (r: Row) => SERIES.reduce((s, x) => s + val(r, x.key), 0);
+  const { max, ticks } = niceScale(Math.max(...(stacked ? rows.map(total) : rows.flatMap((r) => SERIES.map((x) => val(r, x.key))))));
   const n = SERIES.length;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => t * max);
   const slot = (W - padL - padR) / rows.length;
-  const barW = Math.max(3, Math.min(16, (slot - 8) / n - 2));
+  const barW = stacked ? Math.max(6, Math.min(34, slot * 0.62)) : Math.max(3, Math.min(16, (slot - 8) / n - 2));
   const y = (v: number) => padT + (H - padT - padB) * (1 - v / max);
   const base = y(0);
   function pick(e: React.PointerEvent<SVGSVGElement>) {
@@ -85,7 +88,29 @@ export function KmChart({ rows: allRows }: { rows: Row[] }) {
               <text x={padL - 6} y={y(t) + 4} textAnchor="end" className="axis">{fmt(t)}</text>
             </g>
           ))}
-          {rows.map((r, i) => {
+          {stacked && rows.map((r, i) => {
+            const x = padL + i * slot + (slot - barW) / 2;
+            const segs = SERIES.map((s) => ({ s, v: val(r, s.key) })).filter((g) => g.v > 0);
+            let acc = 0;
+            return (
+              <g key={r.label}>
+                {hover === i && <rect x={padL + i * slot + 1} y={padT} width={slot - 2} height={base - padT} className="hover-band" />}
+                {segs.map(({ s, v }, j) => {
+                  const bottom = y(acc);
+                  acc += v;
+                  const top = y(acc);
+                  const h = Math.max(bottom - top, 1.5);
+                  const last = j === segs.length - 1;
+                  const rad = last ? Math.min(4, barW / 2, h) : 0;
+                  // 1 px luft mellem lagene, så farverne kan skelnes.
+                  const b = j === 0 ? bottom : bottom - 1;
+                  return <path key={s.key} d={`M${x},${b} V${top + rad} Q${x},${top} ${x + rad},${top} H${x + barW - rad} Q${x + barW},${top} ${x + barW},${top + rad} V${b} Z`} fill={s.color} />;
+                })}
+                <text x={padL + i * slot + slot / 2} y={H - 8} textAnchor="middle" className="axis">{r.label}</text>
+              </g>
+            );
+          })}
+          {!stacked && rows.map((r, i) => {
             const x0 = padL + i * slot + (slot - (barW * n + 2 * (n - 1))) / 2;
             return (
               <g key={r.label}>
@@ -112,16 +137,17 @@ export function KmChart({ rows: allRows }: { rows: Row[] }) {
             {SERIES.map((s) => (
               <div key={s.key}><i style={{ background: s.color }} />{s.label}<span>{fmt(val(rows[hover], s.key))} {UNIT_TXT[unit]}</span></div>
             ))}
+            {stacked && <div className="tt-total">I alt<span>{fmt(total(rows[hover]))} {UNIT_TXT[unit]}</span></div>}
           </div>
         )}
       </div>
       <details className="table-view">
         <summary>Vis som tabel</summary>
         <table className="table">
-          <thead><tr><th>Uge</th>{SERIES.map((s) => <th key={s.key} className="num">{s.label} {UNIT_TXT[unit]}</th>)}</tr></thead>
+          <thead><tr><th>Uge</th>{SERIES.map((s) => <th key={s.key} className="num">{s.label} {UNIT_TXT[unit]}</th>)}{stacked && <th className="num">I alt</th>}</tr></thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.label}><td>{r.label}</td>{SERIES.map((s) => <td key={s.key} className="num">{fmt(val(r, s.key))}</td>)}</tr>
+              <tr key={r.label}><td>{r.label}</td>{SERIES.map((s) => <td key={s.key} className="num">{fmt(val(r, s.key))}</td>)}{stacked && <td className="num">{fmt(total(r))}</td>}</tr>
             ))}
           </tbody>
         </table>

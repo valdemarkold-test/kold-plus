@@ -50,7 +50,7 @@ export function ImportPlan({ showClear = true, onDone }: { showClear?: boolean; 
       <label className="sr-only" htmlFor="plan">Programblok fra Claude</label>
       <textarea
         id="plan"
-        className="input program mono"
+        className="input program mono import-area"
         value={text}
         onChange={(e) => { setText(e.target.value); setState({}); setUndo(null); }}
         placeholder={"Indsæt hele blokken fra Claude:\n=== KOLD+ PROGRAM ===\n…\n=== SLUT PROGRAM ==="}

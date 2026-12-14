@@ -13,6 +13,7 @@ export function AutoRefresh({ lastSync }: { lastSync: string | null }) {
   useEffect(() => {
     if (started.current) return;
     if (lastSync && Date.now() - Date.parse(lastSync) < STALE_MS) return;
+    if (!navigator.onLine) return;
     started.current = true;
     setBusy(true);
     refreshIfStale()

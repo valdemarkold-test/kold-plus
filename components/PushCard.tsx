@@ -1,6 +1,9 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
-import { removePushSubscription, savePushSubscription, sendTestPush, setWeeklyReminder } from "@/app/actions";
+import { removePushSubscription, savePushSubscription, sendTestPush, setMorningPush, setMorningTime, setWeeklyReminder } from "@/app/actions";
+
+/** 04:00, 04:15 … 12:00 */
+const TIMES = Array.from({ length: 33 }, (_, i) => `${String(4 + Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`);
 
 type Env = "loading" | "unsupported" | "ios-browser" | "ready";
 
@@ -10,7 +13,9 @@ function b64ToUint8(b64: string) {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
-export function PushCard({ reminderOn, deviceCount }: { reminderOn: boolean; deviceCount: number }) {
+export function PushCard({ reminderOn, morningOn, morningTime, deviceCount }: { reminderOn: boolean; morningOn: boolean; morningTime: string; deviceCount: number }) {
+  const [morning, setMorning] = useState(morningOn);
+  const [time, setTime] = useState(morningTime.slice(0, 5));
   const [env, setEnv] = useState<Env>("loading");
   const [subscribed, setSubscribed] = useState(false);
   const [msg, setMsg] = useState<{ ok?: string; err?: string }>({});
@@ -60,11 +65,10 @@ export function PushCard({ reminderOn, deviceCount }: { reminderOn: boolean; dev
 
   return (
     <div className="stack">
-      <p className="sub">Søndag aften får du en besked med ugens kilometer og en påmindelse om at kigge ugen igennem og lave en rapport til Claude.</p>
       {env === "ios-browser" && (
-        <p className="note">På iPhone virker påmindelser kun, når appen er lagt på hjemmeskærmen: tryk på <b>Del</b>-knappen i Safari, vælg <b>Føj til hjemmeskærm</b>, og åbn appen derfra. Kom så tilbage hertil.</p>
+        <p className="note">På iPhone: læg appen på hjemmeskærmen først (<b>Del</b> → <b>Føj til hjemmeskærm</b>).</p>
       )}
-      {env === "unsupported" && <p className="note">Denne browser understøtter ikke påmindelser. Prøv at åbne appen fra hjemmeskærmen eller i Chrome/Safari.</p>}
+      {env === "unsupported" && <p className="note">Påmindelser virker ikke i denne browser.</p>}
       {env === "ready" && (
         <div className="row">
           {subscribed ? (
@@ -73,15 +77,47 @@ export function PushCard({ reminderOn, deviceCount }: { reminderOn: boolean; dev
               <button className="btn" disabled={pending} onClick={() => start(async () => { const r = await sendTestPush(); setMsg(r.error ? { err: r.error } : { ok: r.message }); })}>Send en testbesked</button>
             </>
           ) : (
-            <button className="btn btn-primary" disabled={pending} onClick={subscribe}>{pending ? "Slår til…" : "Slå ugentlig påmindelse til"}</button>
+            <button className="btn btn-primary" disabled={pending} onClick={subscribe}>{pending ? "Slår til…" : "Slå påmindelser til"}</button>
           )}
         </div>
       )}
       {deviceCount > 0 && (
         <label className="check">
           <input type="checkbox" defaultChecked={reminderOn} onChange={(e) => start(async () => { await setWeeklyReminder(e.target.checked); })} />
-          Send ugentlig påmindelse ({deviceCount} enhed{deviceCount > 1 ? "er" : ""} tilmeldt)
+          Søndag kl. 18: ugens tal
         </label>
+      )}
+      {deviceCount > 0 && (
+        <div className="morning-row">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={morning}
+              onChange={(e) => {
+                const on = e.target.checked;
+                setMorning(on);
+                start(async () => { const r = await setMorningPush(on); setMsg(r.error ? { err: r.error } : { ok: on ? `Morgenbesked slået til kl. ${time}.` : "Morgenbesked slået fra." }); });
+              }}
+            />
+            Morgen: dagens pas og restitution
+          </label>
+          <label className="morning-time">
+            <span>kl.</span>
+            <select
+              className="input"
+              value={time}
+              disabled={!morning || pending}
+              aria-label="Tidspunkt for morgenbesked"
+              onChange={(e) => {
+                const t = e.target.value;
+                setTime(t);
+                start(async () => { const r = await setMorningTime(t); setMsg(r.error ? { err: r.error } : { ok: `Morgenbesked kl. ${t} hver dag.` }); });
+              }}
+            >
+              {TIMES.map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </label>
+        </div>
       )}
       {msg.ok && <p className="ok" role="status">{msg.ok}</p>}
       {msg.err && <p className="error" role="alert">{msg.err}</p>}

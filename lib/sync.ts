@@ -112,6 +112,17 @@ export async function syncUser(userId: string, cipher: string, lastSyncAt: strin
     const parents = await g.activityTypes();
     const acts = (await g.activities(actFrom, today)).filter((a) => !(a.isParent || a.parent));
     const rows = acts.map((a) => toRow(a, parents));
+    // RPE/følelse kræver ét kald pr. aktivitet, så kun for den seneste uge (28 dage første gang).
+    // Brugeren kan udfylde den på uret eller i appen nogle dage efter, så ugen hentes igen hver gang.
+    const evalFrom = addDays(today, first ? -28 : -7);
+    const recentRows = rows.filter((r) => r.start_local.slice(0, 10) >= evalFrom);
+    await pool(recentRows, 4, async (r) => {
+      try {
+        Object.assign(r, await g.selfEvaluation(r.activity_id));
+      } catch {
+        // Mangler detaljen, beholdes den gemte værdi (sync_ingest bruger coalesce).
+      }
+    });
     const notes: string[] = [];
     const daily = await dailyMetrics(g, dayFrom, today, notes);
     const message = notes.length ? `Hentet, men uden ${notes.join(", ")}` : "Hentet";
