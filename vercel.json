@@ -3,6 +3,7 @@
   "regions": ["fra1"],
   "crons": [
     { "path": "/api/cron/daily", "schedule": "0 5 * * *" },
-    { "path": "/api/cron/weekly", "schedule": "0 16,17 * * 0" }
+    { "path": "/api/cron/weekly?slot=sommer", "schedule": "0 16 * * 0" },
+    { "path": "/api/cron/weekly?slot=vinter", "schedule": "0 17 * * 0" }
   ]
 }

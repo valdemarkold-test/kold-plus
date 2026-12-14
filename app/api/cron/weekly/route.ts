@@ -9,7 +9,8 @@ import { alertAdmin, isKeyProblem } from "@/lib/alert";
 
 /**
  * Søndag kl. 18 dansk tid: henter ugens data og sender en påmindelse om at kigge ugen igennem.
- * Vercel Cron kører i UTC, så jobbet kører kl. 16 og 17 UTC og sender kun, når klokken er 18 i København.
+ * Vercel Cron kører i UTC (og på Hobby kun én gang pr. dag pr. job), så der er to job: kl. 16 og 17 UTC.
+ * Kun det, der rammer kl. 18 i København, sender. På Hobby kan jobbet starte når som helst i timen.
  */
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
