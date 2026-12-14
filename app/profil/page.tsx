@@ -6,6 +6,8 @@ import type { Profile } from "@/lib/types";
 import { Header } from "@/components/Header";
 import { KeyForm, ProfileForm } from "./Forms";
 import { PushCard } from "@/components/PushCard";
+import { GuideImage, GuideSteps } from "@/components/GuideSteps";
+import { GARMIN_RENEW, GARMIN_STEPS } from "@/components/guides";
 import { PlanCard } from "./PlanForms";
 import { logout } from "@/app/login/actions";
 
@@ -36,16 +38,12 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
                 : `Du har en nøgle${p.key_expires_on ? `, der udløber ${fmt(p.key_expires_on)}` : ""}. Nøglen gemmes krypteret og kan ikke vises igen.`
               : "Du har ikke indsat en nøgle endnu."}
           </p>
-          <details className="howto" open={!p.key_set}>
-            <summary>Sådan laver du en nøgle hos Garmin</summary>
-            <ol>
-              <li>Log ind på <a href="https://connect.garmin.com" target="_blank" rel="noreferrer">Garmin Connect</a> på en computer.</li>
-              <li>Gå til siden <b>Personal API Key</b> (under kontoindstillinger), og tryk <b>Create Key</b>.</li>
-              <li>Acceptér vilkårene, vælg hvor længe nøglen skal gælde (vi anbefaler 1 år), og tryk <b>Create</b>.</li>
-              <li>Kopiér nøglen med det samme. Garmin viser den kun én gang. Indsæt den herunder.</li>
-            </ol>
-            <p className="sub">Garmin sender en mail ca. en uge før nøglen udløber. Så laver du bare en ny og indsætter den her.</p>
-          </details>
+          <GuideSteps summary="Sådan laver du en nøgle hos Garmin" steps={GARMIN_STEPS} open={!p.key_set}>
+            <div className="guide-after">
+              <p className="sub">Garmin sender en mail ca. en uge før nøglen udløber. For at lave en ny skal du først slette den gamle hos Garmin (<b>Delete</b>), og så starter du forfra ved trin 2.</p>
+              <GuideImage {...GARMIN_RENEW} />
+            </div>
+          </GuideSteps>
           <KeyForm hasKey={p.key_set} />
         </details>
   );

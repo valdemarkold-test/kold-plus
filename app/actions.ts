@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { createSyncClient, currentUser, syncSecret } from "@/lib/supabase";
 import { encrypt } from "@/lib/crypto";
-import { getAccessToken } from "@/lib/garmin";
+import { GarminError, getAccessToken } from "@/lib/garmin";
 import { syncUser } from "@/lib/sync";
 import { buildReport, type ReportProfile } from "@/lib/report";
 import { parsePlan, type PlanSession, type PlanWeek } from "@/lib/plan";
@@ -41,7 +41,10 @@ export async function saveKey(_: ActionState, form: FormData): Promise<ActionSta
   try {
     await getAccessToken(key);
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "Garmin afviste nøglen." };
+    if (e instanceof GarminError && e.status && e.status >= 400 && e.status < 500) {
+      return { error: "Nøglen virker ikke. Tjek at du har kopieret hele nøglen, og at den ikke er slettet hos Garmin." };
+    }
+    return { error: "Garmin kunne ikke tjekke nøglen lige nu. Prøv igen om lidt." };
   }
   const expires = [30, 90, 180, 365].includes(days) ? addDays(todayIso(), days) : null;
   const { error } = await me.db.rpc("set_garmin_key", { p_cipher: encrypt(key), p_expires: expires });

@@ -16,6 +16,8 @@ import { ReportButton } from "@/components/ReportButton";
 import { ZoneBar } from "@/components/ZoneBar";
 import { KmChart } from "@/components/KmChart";
 import { InstallHint } from "@/components/InstallHint";
+import { GuideSteps } from "@/components/GuideSteps";
+import { CLAUDE_STEPS } from "@/components/guides";
 
 export const dynamic = "force-dynamic";
 const WEEKS = 12;
@@ -311,11 +313,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ u
         <section className="section">
           <div className="card claude">
             <h2>Få feedback fra Claude</h2>
-            <ol>
-              <li><a href="/skill" download>Download Claude-skill (SKILL.md)</a> og tilføj den i Claude under <i>Indstillinger → Funktioner → Skills</i>. Det skal kun gøres én gang.</li>
-              <li>Under <Link href="/profil">Min profil</Link> udfylder du status og mål og vælger, om du kun vil have feedback eller et KOLD+ program.</li>
-              <li>Tryk <b>Generer rapport</b> øverst, start en ny chat i Claude, og indsæt rapporten.</li>
-            </ol>
+            <p className="sub">Tryk <b>Generer rapport</b> øverst, start en ny chat i Claude, og indsæt rapporten. Første gang skal du installere KOLD+ skillen i Claude.</p>
+            <GuideSteps summary="Sådan kommer du i gang med Claude" steps={CLAUDE_STEPS} />
           </div>
         </section>
       </main>

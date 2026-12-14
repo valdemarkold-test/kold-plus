@@ -34,9 +34,14 @@ export function syncSecret() {
   return s;
 }
 
-/** Den indloggede bruger, eller null. */
+/**
+ * Den indloggede bruger, eller null.
+ * getClaims verificerer JWT'en lokalt (ES256-nøgler, JWKS caches), så der er intet ekstra
+ * netværkskald til Supabase Auth på hver side. RLS beskytter stadig alle data.
+ */
 export async function currentUser() {
   const db = await createUserClient();
-  const { data } = await db.auth.getUser();
-  return data.user ? { db, user: data.user } : null;
+  const { data } = await db.auth.getClaims();
+  const id = data?.claims?.sub;
+  return id ? { db, user: { id } } : null;
 }
