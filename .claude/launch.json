@@ -1,0 +1,29 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "svaga",
+      "runtimeExecutable": "/Users/valdemarkold/.local/node/bin/node",
+      "runtimeArgs": [
+        "/Users/valdemarkold/Coding/svaga/node_modules/next/dist/bin/next",
+        "dev",
+        "/Users/valdemarkold/Coding/svaga",
+        "-p",
+        "3005"
+      ],
+      "port": 3005
+    },
+    {
+      "name": "garmin",
+      "runtimeExecutable": "/Users/valdemarkold/.local/node/bin/node",
+      "runtimeArgs": [
+        "/Users/valdemarkold/Coding/Claude-Garmin/node_modules/next/dist/bin/next",
+        "dev",
+        "/Users/valdemarkold/Coding/Claude-Garmin",
+        "-p",
+        "3010"
+      ],
+      "port": 3010
+    }
+  ]
+}

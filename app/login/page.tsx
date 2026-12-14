@@ -1,0 +1,21 @@
+import type { Metadata } from "next";
+import { AuthForm } from "./AuthForm";
+
+export const metadata: Metadata = { title: "Log ind" };
+export const dynamic = "force-dynamic";
+
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ bekraeftet?: string; linkfejl?: string }> }) {
+  const sp = await searchParams;
+  return (
+    <main className="login">
+      <div className="card login-card">
+        <header className="login-head">
+          <div className="brand"><span className="brand-mark" />KOLD+</div>
+          <p className="sub">Dine Garmin-data, samlet ét sted</p>
+        </header>
+        {sp.linkfejl === "1" && <p className="banner error">Linket virkede ikke. Det skal åbnes i samme browser, som du bad om det fra, og det udløber efter en time. Prøv igen.</p>}
+        <AuthForm confirmed={sp.bekraeftet === "1"} />
+      </div>
+    </main>
+  );
+}
