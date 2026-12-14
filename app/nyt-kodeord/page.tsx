@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Logo } from "@/components/Logo";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/supabase";
 import { NewPasswordForm } from "./NewPasswordForm";
@@ -12,7 +13,7 @@ export default async function NewPasswordPage() {
     <main className="login">
       <div className="card login-card">
         <header className="login-head">
-          <div className="brand"><span className="brand-mark" />KOLD+</div>
+          <Logo tone="light" size={26} />
           <p className="sub">Vælg en ny adgangskode</p>
         </header>
         <NewPasswordForm />

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Logo } from "@/components/Logo";
 import { AuthForm } from "./AuthForm";
 
 export const metadata: Metadata = { title: "Log ind" };
@@ -10,7 +11,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <main className="login">
       <div className="card login-card">
         <header className="login-head">
-          <div className="brand"><span className="brand-mark" />KOLD+</div>
+          <Logo tone="light" size={26} />
           <p className="sub">Dine Garmin-data, samlet ét sted</p>
         </header>
         {sp.linkfejl === "1" && <p className="banner error">Linket virkede ikke. Det skal åbnes i samme browser, som du bad om det fra, og det udløber efter en time. Prøv igen.</p>}

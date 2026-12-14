@@ -10,11 +10,11 @@ export const metadata: Metadata = {
     icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/pwa/192.png", sizes: "192x192", type: "image/png" }],
     apple: [{ url: "/pwa/180.png", sizes: "180x180", type: "image/png" }],
   },
-  appleWebApp: { capable: true, title: "KOLD+", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "KOLD+", statusBarStyle: "black" },
   formatDetection: { telephone: false },
 };
 
-export const viewport: Viewport = { themeColor: "#FFFFFF", width: "device-width", initialScale: 1, viewportFit: "cover" };
+export const viewport: Viewport = { themeColor: "#0f181e", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

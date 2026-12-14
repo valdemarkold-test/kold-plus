@@ -20,12 +20,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 .spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px clamp(16px,4vw,48px);background:var(--surface);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 .brand{display:flex;align-items:center;gap:10px;font-family:var(--font-display);font-weight:700;font-size:19px;letter-spacing:-.02em;text-decoration:none}
 .brand-mark{width:30px;height:30px;border-radius:9px;background:var(--ink) url(/icon.svg) center/cover}
-.topnav{display:flex;align-items:center;gap:4px}
-.topnav a,.linkbtn{padding:8px 12px;border-radius:10px;text-decoration:none;color:var(--ink-2);font-weight:500;background:none;border:0;cursor:pointer;font-size:14px}
-.topnav a:hover,.linkbtn:hover{background:var(--surface-2)}
 
 main{padding:28px clamp(16px,4vw,48px) 80px;max-width:1180px;margin:0 auto}
 main.narrow{max-width:760px}
@@ -142,13 +138,10 @@ textarea.program{min-height:260px;resize:vertical;font-size:14px}
 .login-head{margin-bottom:18px}
 .login-head .brand{margin-bottom:4px}
 .topnav a,.linkbtn{white-space:nowrap}
-@media (max-width:480px){.brand-text{display:none}.topnav a,.linkbtn{padding:8px 9px}}
 .card > .sub + form,.card > .sub + .stack{margin-top:14px}
 
 /* ===== Webapp / mobil ===== */
 html,body{overscroll-behavior-y:none}
-.topbar{padding-top:max(14px,env(safe-area-inset-top))}
-.topnav a.active{background:var(--surface-2);color:var(--ink)}
 .tabbar{display:none}
 .row{display:flex;gap:10px;flex-wrap:wrap}
 .check{display:flex;align-items:center;gap:10px;font-size:14px;cursor:pointer}
@@ -162,9 +155,8 @@ html,body{overscroll-behavior-y:none}
 .chart-svg{width:100%;height:auto}
 @media (max-width:640px){
   body{font-size:16px}
-  .topbar{position:static;padding-left:16px;padding-right:16px}
-  .topnav{display:none}
-  .brand-text{display:inline}
+  .topnav,.topbar-out{display:none}
+  .topbar-inner{height:52px}
   main{padding:18px 16px calc(96px + env(safe-area-inset-bottom))}
   .page-head{margin-bottom:14px}
   .actions{width:100%;display:grid;grid-template-columns:1fr 1fr}
@@ -305,3 +297,30 @@ code{font-size:12px;background:var(--surface-2);padding:1px 4px;border-radius:4p
 .today-rest{margin:4px 0 0}
 .today-warn{margin:10px 0 0;font-size:14px;padding:10px 12px;border-radius:10px;background:var(--warn-bg);color:var(--warn)}
 .today-warn.bad{background:#FCE7E1;color:var(--bad)}
+
+/* Topbjælke: mørk som app-ikonet, med farvelinje nederst */
+:root{--bar:#0f181e;--bar-2:#1b2830}
+.topbar{position:sticky;top:0;z-index:5;background:linear-gradient(180deg,#14212a,var(--bar));color:#fff;padding:env(safe-area-inset-top) clamp(16px,4vw,48px) 0;box-shadow:0 1px 0 rgba(0,0,0,.2),0 8px 24px rgba(15,24,30,.12)}
+.topbar::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,#4f9bf0,#f47230 55%,#1fd1a8);opacity:.9}
+.topbar-inner{max-width:calc(1180px - 2 * clamp(16px,4vw,48px));margin:0 auto;height:64px;display:flex;align-items:center;gap:20px}
+.topbar .brand{text-decoration:none;color:#fff;display:flex;align-items:center}
+.topnav{display:flex;align-items:center;gap:2px;margin-left:auto;padding:4px;border-radius:14px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08)}
+.topnav a{padding:7px 14px;border-radius:10px;text-decoration:none;color:rgba(255,255,255,.72);font-weight:600;font-size:14px;white-space:nowrap;transition:background .15s,color .15s}
+.topnav a:hover{color:#fff;background:rgba(255,255,255,.06)}
+.topnav a.active{color:var(--bar);background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.iconbtn{width:38px;height:38px;display:grid;place-items:center;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:rgba(255,255,255,.75);cursor:pointer}
+.iconbtn:hover{color:#fff;background:rgba(255,255,255,.1)}
+.iconbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.logo{display:inline-flex;align-items:center;gap:.45em;line-height:1}
+.logo-pulse{width:1.75em;height:.875em;flex:none}
+.logo-word{font-family:var(--font-display);font-weight:800;letter-spacing:.06em;font-size:1em}
+.logo-dark .logo-word{color:#fff}
+.logo-light .logo-word{color:var(--ink)}
+.logo-plus{margin-left:.06em;background:linear-gradient(135deg,#4f9bf0,#f47230 55%,#1fd1a8);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:900}
+.login-head .logo{margin-bottom:6px}
+.linkbtn{padding:6px 10px;border-radius:10px;color:var(--ink-2);font-weight:600;background:none;border:0;cursor:pointer;font-size:14px}.linkbtn:hover{background:var(--surface-2)}
+@media (max-width:640px){
+  .topnav,.topbar-out{display:none}
+  .topbar-inner{height:54px;justify-content:center}
+  .topbar{position:sticky}
+}
