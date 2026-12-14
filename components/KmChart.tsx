@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 
-type Vals = { run: number; bike: number; swim: number; other: number };
+type Vals = { run: number; bike: number; swim: number; strength: number; other: number };
 type Row = { label: string; km: Vals; hours: Vals };
 type Unit = "km" | "hours";
 const ALL = [
   { key: "run", label: "Løb", color: "var(--s-run)" },
   { key: "bike", label: "Cykel", color: "var(--s-bike)" },
   { key: "swim", label: "Svøm", color: "var(--s-swim)" },
+  { key: "strength", label: "Styrke", color: "var(--s-strength)" },
   { key: "other", label: "Øvrige", color: "var(--s-other)" },
 ] as const;
 const UNIT_TXT: Record<Unit, string> = { km: "km", hours: "timer" };
@@ -21,7 +22,7 @@ function niceMax(v: number) {
   return 10 * p;
 }
 
-/** Grupperet søjlediagram pr. uge – kilometer (løb/cykel/svøm) eller timer (inkl. øvrige). */
+/** Grupperet søjlediagram pr. uge – kilometer (løb/cykel/svøm) eller timer (inkl. styrke og øvrige). */
 export function KmChart({ rows: allRows }: { rows: Row[] }) {
   const [hover, setHover] = useState<number | null>(null);
   const [unit, setUnitState] = useState<Unit>("km");
@@ -34,7 +35,7 @@ export function KmChart({ rows: allRows }: { rows: Row[] }) {
     setUnitState(u);
     try { localStorage.setItem("chartUnit", u); } catch {}
   };
-  const SERIES = unit === "km" ? ALL.filter((s) => s.key !== "other") : ALL;
+  const SERIES = unit === "km" ? ALL.filter((s) => s.key !== "other" && s.key !== "strength") : ALL;
   const val = (r: Row, k: keyof Vals) => r[unit][k];
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);

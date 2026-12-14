@@ -17,6 +17,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         {sp.linkfejl === "1" && <p className="banner error">Linket virkede ikke. Det skal åbnes i samme browser, som du bad om det fra, og det udløber efter en time. Prøv igen.</p>}
         <AuthForm confirmed={sp.bekraeftet === "1"} />
       </div>
+      <p className="sub login-foot"><a href="/privatliv">Privatliv: hvad gemmes, og hvad sendes til Claude?</a></p>
     </main>
   );
 }

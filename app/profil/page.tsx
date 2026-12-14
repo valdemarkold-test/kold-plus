@@ -81,6 +81,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           <a className="btn" href="/nyt-kodeord">Skift adgangskode</a>
           <button className="btn">Log ud</button>
         </form>
+        <p className="sub privacy-link"><a href="/privatliv">Privatliv: hvad gemmes, og hvad sendes til Claude?</a></p>
       </main>
     </>
   );

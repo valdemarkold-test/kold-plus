@@ -16,7 +16,7 @@ export async function proxy(request: NextRequest) {
 
   const { data } = await supabase.auth.getClaims();
   const p = request.nextUrl.pathname;
-  const open = p.startsWith("/login") || p.startsWith("/auth");
+  const open = p.startsWith("/login") || p.startsWith("/auth") || p.startsWith("/privatliv");
   if (!data?.claims && !open) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";

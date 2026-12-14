@@ -1,5 +1,5 @@
 import { addDays, weekStart } from "./dates";
-import type { Sport } from "./sport";
+import { SPORT_LABEL, type Sport } from "./sport";
 import type { Activity } from "./types";
 
 export type PlanSession = {
@@ -23,6 +23,7 @@ function sportFrom(s: string): Sport {
   if (/^(løb|lob|run)/.test(t)) return "run";
   if (/^(cykel|cykl|bike|ride)/.test(t)) return "bike";
   if (/^(svøm|svom|swim)/.test(t)) return "swim";
+  if (/^(styrke|strength)/.test(t)) return "strength";
   return "other";
 }
 
@@ -31,46 +32,95 @@ const num = (s: string | undefined) => {
   return s && s.trim() && Number.isFinite(v) ? v : null;
 };
 
-/** Læser programblokken fra Claude. Linjer uden dato (overskrifter, tomme linjer, hviledage) springes over. */
-export function parsePlan(text: string): { sessions: PlanSession[]; weeks: PlanWeek[]; skipped: number } {
-  let body = text;
-  const a = text.indexOf(PLAN_START);
-  if (a >= 0) {
-    const b = text.indexOf(PLAN_END, a);
-    body = text.slice(a + PLAN_START.length, b >= 0 ? b : undefined);
-  }
+/** Versionen af rapport-, skill- og blokformatet. Hæves, når skillen skal hentes igen. */
+export const FORMAT_VERSION = 2;
+
+export type PlanIssue = { line: number; text: string; reason: string };
+export type ParsedPlan = {
+  sessions: PlanSession[];
+  weeks: PlanWeek[];
+  /** Linjer, der ikke kunne læses og derfor ikke indlæses. */
+  errors: PlanIssue[];
+  /** Linjer, der blev indlæst med en antagelse. */
+  warnings: PlanIssue[];
+  /** VERSION-linjen fra blokken, eller null hvis den mangler (ældre skill). */
+  version: number | null;
+  /** @deprecated brug errors.length */
+  skipped: number;
+};
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const realDate = (d: string) => {
+  if (!DATE.test(d)) return false;
+  const t = new Date(d + "T12:00:00Z");
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
+};
+const SPORT_WORD = /^(løb|lob|run|cykel|cykl|bike|ride|svøm|svom|swim|styrke|strength|øvrig|ovrig|other|andet)/i;
+
+/**
+ * Læser programblokken fra Claude. Linjer uden dato (overskrifter, tomme linjer, hviledage) springes over.
+ * Linjenumre i errors/warnings tæller fra 1 i den indsatte tekst.
+ */
+export function parsePlan(text: string): ParsedPlan {
+  const lines = text.split(/\r?\n/);
+  const startIdx = lines.findIndex((l) => l.includes(PLAN_START));
+  const endIdx = startIdx >= 0 ? lines.findIndex((l, i) => i > startIdx && l.includes(PLAN_END)) : -1;
+  const from = startIdx >= 0 ? startIdx + 1 : 0;
+  const to = endIdx >= 0 ? endIdx : lines.length;
+
   const sessions: PlanSession[] = [];
   const weeks: PlanWeek[] = [];
-  let skipped = 0;
-  for (const raw of body.split(/\r?\n/)) {
+  const errors: PlanIssue[] = [];
+  const warnings: PlanIssue[] = [];
+  let version: number | null = null;
+
+  for (let i = from; i < to; i++) {
+    const raw = lines[i];
     const line = raw.replace(/^[\s|`-]+|[\s|`]+$/g, "");
-    if (!line) continue;
+    if (!line || line.startsWith("```")) continue;
+    const no = i + 1;
+    const text = line.slice(0, 120);
+    const issue = (list: PlanIssue[], reason: string) => list.push({ line: no, text, reason });
     const parts = line.split(/\s*[;|]\s*/);
+    const head = (parts[0] ?? "").trim();
+
+    if (/^version$/i.test(head)) {
+      const v = Number(parts[1]);
+      if (Number.isFinite(v)) version = v;
+      continue;
+    }
     // Faselinje: FASE;2027-01-04;Opbygning 1;fokus for ugen
-    if (/^fase$/i.test(parts[0] ?? "") && /^\d{4}-\d{2}-\d{2}$/.test(parts[1] ?? "") && parts[2]) {
+    if (/^fase$/i.test(head)) {
+      if (!realDate(parts[1] ?? "")) { issue(errors, "FASE-linjen mangler en gyldig dato (ÅÅÅÅ-MM-DD)"); continue; }
+      if (!parts[2]) { issue(errors, "FASE-linjen mangler et fasenavn"); continue; }
       const ws = weekStart(parts[1]);
       const w = { week_start: ws, phase: parts[2].slice(0, 60), focus: parts.slice(3).join("; ").trim().slice(0, 300) || null };
-      const i = weeks.findIndex((x) => x.week_start === ws);
-      if (i >= 0) weeks[i] = w; else weeks.push(w);
+      const k = weeks.findIndex((x) => x.week_start === ws);
+      if (k >= 0) weeks[k] = w; else weeks.push(w);
       continue;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(parts[0] ?? "")) {
-      if (/^\d/.test(line)) skipped++;
-      continue;
-    }
-    const [day, sport, title, min, km, intensity, ...note] = parts;
-    if (!title || /^hvile/i.test(sport ?? "") || /^hvile/i.test(title)) continue;
+    if (!/^\d/.test(head)) continue; // kolonneoverskrift, kommentar osv.
+    if (!DATE.test(head)) { issue(errors, `"${head}" er ikke en dato. Brug ÅÅÅÅ-MM-DD`); continue; }
+    if (!realDate(head)) { issue(errors, `Datoen ${head} findes ikke`); continue; }
+
+    const [day, sport = "", title = "", min, km, intensity, ...note] = parts;
+    if (/^hvile/i.test(sport) || /^hvile/i.test(title)) continue;
+    if (!title.trim()) { issue(errors, "Mangler titel (dato;sport;titel;minutter;km;intensitet;note)"); continue; }
+    if (!SPORT_WORD.test(sport.trim())) issue(warnings, `Ukendt sport "${sport}" – gemt som Øvrige`);
+    const m = num(min), k = num(km);
+    if (min?.trim() && m === null) issue(warnings, `Minutter "${min}" er ikke et tal – gemt uden varighed`);
+    if (km?.trim() && k === null) issue(warnings, `Km "${km}" er ikke et tal – gemt uden distance`);
     sessions.push({
       day,
-      sport: sportFrom(sport ?? ""),
+      sport: sportFrom(sport),
       title: title.slice(0, 120),
-      duration_min: num(min) !== null ? Math.round(num(min)!) : null,
-      distance_km: num(km),
+      duration_min: m !== null ? Math.round(m) : null,
+      distance_km: k,
       intensity: intensity?.trim() || null,
       notes: note.join("; ").trim().slice(0, 300) || null,
     });
   }
-  return { sessions, weeks, skipped };
+  return { sessions, weeks, errors, warnings, version, skipped: errors.length };
 }
 
 export type SessionStatus = "done" | "moved" | "missed" | "upcoming";
@@ -103,7 +153,7 @@ export function matchWeek(plan: PlanSession[], acts: Activity[], today: string):
 export const STATUS_TXT: Record<SessionStatus, string> = { done: "Gennemført", moved: "Gennemført (anden dag)", missed: "Misset", upcoming: "Kommende" };
 
 export function planLine(p: PlanSession) {
-  return [p.day, { run: "Løb", bike: "Cykel", swim: "Svøm", other: "Øvrige" }[p.sport], p.title, p.duration_min ?? "", p.distance_km ?? "", p.intensity ?? "", p.notes ?? ""].join(";");
+  return [p.day, SPORT_LABEL[p.sport], p.title, p.duration_min ?? "", p.distance_km ?? "", p.intensity ?? "", p.notes ?? ""].join(";");
 }
 
 export const weeksOf = (sessions: PlanSession[]) => [...new Set(sessions.map((s) => weekStart(s.day)))].sort();

@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { createSyncClient, currentUser, syncSecret } from "@/lib/supabase";
+import { createSyncClient, createUserClient, currentUser, syncSecret } from "@/lib/supabase";
+import { SPORTS } from "@/lib/sport";
 import { encrypt } from "@/lib/crypto";
 import { GarminError, getAccessToken } from "@/lib/garmin";
 import { syncUser } from "@/lib/sync";
@@ -13,22 +14,34 @@ import { STATUS_LABEL, type Activity, type Daily, type Profile } from "@/lib/typ
 export type ActionState = { ok?: boolean; error?: string; message?: string };
 
 const MIN_SECONDS_BETWEEN_REFRESH = 5 * 60;
+const STALE_SECONDS = 3 * 60 * 60;
 
-/** "Opdater"-knappen: henter brugerens egne data nu (højst hvert 5. minut). */
-export async function refresh(): Promise<ActionState> {
+/** Henter brugerens data, hvis der ikke er hentet inden for minSeconds. null = for nylig hentet. */
+async function syncNow(minSeconds: number): Promise<ActionState | null> {
   const me = await currentUser();
   if (!me) return { error: "Du er ikke logget ind." };
   const db = createSyncClient();
   const secret = syncSecret();
-  const { data: claimed, error } = await db.rpc("sync_claim", { p_secret: secret, p_user: me.user.id, p_min_seconds: MIN_SECONDS_BETWEEN_REFRESH });
+  const { data: claimed, error } = await db.rpc("sync_claim", { p_secret: secret, p_user: me.user.id, p_min_seconds: minSeconds });
   if (error) return { error: error.message };
-  if (!claimed) return { error: "Der er lige blevet opdateret. Prøv igen om et par minutter." };
+  if (!claimed) return null;
   const { data: targets } = await db.rpc("sync_targets", { p_secret: secret, p_user: me.user.id });
   const t = (targets ?? [])[0] as { cipher: string; last_sync_at: string | null } | undefined;
   if (!t) return { error: "Du mangler at indsætte din Garmin-nøgle under Min profil." };
   const r = await syncUser(me.user.id, t.cipher, t.last_sync_at);
-  revalidatePath("/");
+  revalidatePath("/", "layout");
   return r.ok ? { ok: true, message: `Opdateret (${r.activities} aktiviteter tjekket)` } : { error: r.message };
+}
+
+/** "Opdater"-knappen: henter brugerens egne data nu (højst hvert 5. minut). */
+export async function refresh(): Promise<ActionState> {
+  return (await syncNow(MIN_SECONDS_BETWEEN_REFRESH)) ?? { error: "Der er lige blevet opdateret. Prøv igen om et par minutter." };
+}
+
+/** Når appen åbnes: hent nye data i baggrunden, hvis de er ældre end STALE_SECONDS. */
+export async function refreshIfStale(): Promise<ActionState & { synced?: boolean }> {
+  const r = await syncNow(STALE_SECONDS);
+  return r ? { ...r, synced: !!r.ok } : { ok: true, synced: false };
 }
 
 /** Gemmer en ny Garmin-nøgle – efter at have tjekket, at Garmin accepterer den. */
@@ -134,25 +147,67 @@ export async function savePlanSetup(setup: PlanSetup): Promise<ActionState> {
 }
 
 /** Indlæser programblokken fra Claude. Erstatter kun pas i de datoer, blokken dækker. */
-export async function importPlan(_: ActionState, form: FormData): Promise<ActionState> {
+export type ImportUndo = { from: string; to: string; weekStarts: string[]; sessions: PlanSession[]; weeks: PlanWeek[] };
+const SESSION_COLS = "day, sport, title, duration_min, distance_km, intensity, notes";
+
+/** Indlæser programblokken fra Claude. Returnerer de pas, der blev udskiftet, så importen kan fortrydes. */
+export async function importPlan(text: string): Promise<ActionState & { undo?: ImportUndo }> {
   const me = await currentUser();
   if (!me) return { error: "Du er ikke logget ind." };
-  const { sessions, weeks, skipped } = parsePlan(String(form.get("plan") ?? ""));
+  const { sessions, weeks, errors } = parsePlan(text);
   if (!sessions.length) return { error: "Fandt ingen pas. Kopiér hele blokken fra Claude – fra '=== KOLD+ PROGRAM ===' til '=== SLUT PROGRAM ==='." };
   if (sessions.length > 400) return { error: "Programmet er for langt (over 400 pas)." };
   const days = sessions.map((x) => x.day).sort();
   const from = days[0], to = days[days.length - 1];
-  const { error: delErr } = await me.db.from("plan_sessions").delete().eq("user_id", me.user.id).gte("day", from).lte("day", to);
-  if (delErr) return { error: delErr.message };
-  const { error } = await me.db.from("plan_sessions").insert(sessions);
-  if (error) return { error: error.message };
-  if (weeks.length) {
-    await me.db.from("plan_weeks").delete().eq("user_id", me.user.id).in("week_start", weeks.map((w) => w.week_start));
-    const { error: wErr } = await me.db.from("plan_weeks").insert(weeks);
-    if (wErr) return { error: wErr.message };
-  }
+  const weekStarts = weeks.map((w) => w.week_start);
+  const [{ data: oldSessions, error: e1 }, { data: oldWeeks, error: e2 }] = await Promise.all([
+    me.db.from("plan_sessions").select(SESSION_COLS).gte("day", from).lte("day", to).returns<PlanSession[]>(),
+    weekStarts.length ? me.db.from("plan_weeks").select("week_start, phase, focus").in("week_start", weekStarts).returns<PlanWeek[]>() : Promise.resolve({ data: [] as PlanWeek[], error: null }),
+  ]);
+  if (e1 || e2) return { error: (e1 ?? e2)!.message };
+  const err = await replacePlan(me.db, me.user.id, from, to, weekStarts, sessions, weeks);
+  if (err) return { error: err };
   revalidatePath("/", "layout");
-  return { ok: true, message: `${sessions.length} pas indlæst (${from} – ${to})${weeks.length ? `, ${weeks.length} uger med fase` : ""}.${skipped ? ` ${skipped} linjer kunne ikke læses.` : ""}` };
+  return {
+    ok: true,
+    message: `${sessions.length} pas indlæst (${from} – ${to})${weeks.length ? `, ${weeks.length} uger med fase` : ""}.${errors.length ? ` ${errors.length} linjer blev sprunget over.` : ""}`,
+    undo: { from, to, weekStarts, sessions: oldSessions ?? [], weeks: oldWeeks ?? [] },
+  };
+}
+
+/** Fortryder den seneste import: lægger de tidligere pas og faser tilbage. */
+export async function undoImport(u: ImportUndo): Promise<ActionState> {
+  const me = await currentUser();
+  if (!me) return { error: "Du er ikke logget ind." };
+  const D = /^\d{4}-\d{2}-\d{2}$/;
+  if (!D.test(u.from) || !D.test(u.to) || !u.weekStarts.every((w) => D.test(w))) return { error: "Ugyldige data" };
+  const sessions: PlanSession[] = u.sessions
+    .filter((x) => D.test(x.day) && x.day >= u.from && x.day <= u.to && SPORTS.includes(x.sport))
+    .map((x) => ({ day: x.day, sport: x.sport, title: String(x.title).slice(0, 120), duration_min: x.duration_min, distance_km: x.distance_km, intensity: x.intensity, notes: x.notes }));
+  const weeks: PlanWeek[] = u.weeks
+    .filter((w) => u.weekStarts.includes(w.week_start))
+    .map((w) => ({ week_start: w.week_start, phase: String(w.phase).slice(0, 60), focus: w.focus }));
+  const err = await replacePlan(me.db, me.user.id, u.from, u.to, u.weekStarts, sessions, weeks);
+  if (err) return { error: err };
+  revalidatePath("/", "layout");
+  return { ok: true, message: "Importen er fortrudt. Det tidligere program er lagt tilbage." };
+}
+
+async function replacePlan(db: Awaited<ReturnType<typeof createUserClient>>, userId: string, from: string, to: string, weekStarts: string[], sessions: PlanSession[], weeks: PlanWeek[]) {
+  const { error: delErr } = await db.from("plan_sessions").delete().eq("user_id", userId).gte("day", from).lte("day", to);
+  if (delErr) return delErr.message;
+  if (sessions.length) {
+    const { error } = await db.from("plan_sessions").insert(sessions);
+    if (error) return error.message;
+  }
+  if (weekStarts.length) {
+    await db.from("plan_weeks").delete().eq("user_id", userId).in("week_start", weekStarts);
+    if (weeks.length) {
+      const { error } = await db.from("plan_weeks").insert(weeks);
+      if (error) return error.message;
+    }
+  }
+  return null;
 }
 
 /** Flytter et enkelt pas til en anden dag (træk-og-slip i Program). */

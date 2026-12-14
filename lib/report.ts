@@ -1,11 +1,11 @@
 import { addDays, isoWeek, minutes, todayIso, weekStart } from "./dates";
-import { SPORTS, SPORT_LABEL } from "./sport";
+import { HAS_KM, SPORTS, SPORT_LABEL } from "./sport";
 import { weekly } from "./stats";
 import { STATUS_LABEL, type Activity, type Daily, type Profile } from "./types";
 import { formPct, formSeries, formZone } from "./fitness";
 import { recovery } from "./recovery";
 import { setupLines, type PlanSetup } from "./setup";
-import { matchWeek, nextMonday, PLAN_END, PLAN_HEADER, PLAN_START, planLine, STATUS_TXT, type PlanSession, type PlanWeek } from "./plan";
+import { FORMAT_VERSION, matchWeek, nextMonday, PLAN_END, PLAN_HEADER, PLAN_START, planLine, STATUS_TXT, type PlanSession, type PlanWeek } from "./plan";
 
 const f1 = (v: number) => v.toLocaleString("da-DK", { maximumFractionDigits: 1 });
 const kmTxt = (m: number) => f1(m / 1000);
@@ -60,13 +60,14 @@ export function buildReport(
     L.push("Lav et træningsprogram med skill'en garmin-traeningsanalyse ud fra mål, ønsker og data herunder.");
     L.push(`Programmet starter mandag ${nm} og går frem til målet (højst 16 uger). Stil først dine afklarende spørgsmål, og vent på svar, før du skriver programmet.`);
   } else {
-    L.push("=== GARMIN TRÆNINGSRAPPORT v1 ===");
+    L.push(`=== GARMIN TRÆNINGSRAPPORT v${FORMAT_VERSION} ===`);
     L.push("Analysér denne rapport med skill'en garmin-traeningsanalyse.");
     L.push(appMode
       ? `Brugeren følger et KOLD+ program. Afslut med en justeret programblok for næste uge (${nm} – ${addDays(nm, 6)}).`
       : "Brugeren ønsker kun feedback – lav IKKE et nyt program og ingen programblok. Har brugeren en træner/eget program, så formulér ændringsforslag som noget at drøfte med træneren.");
   }
   L.push("");
+  L.push(`KOLD+ skill-version: ${FORMAT_VERSION}`);
   L.push(`Navn: ${p.display_name ?? "–"}`);
   L.push(`Genereret: ${today} (uge ${isoWeek(today)}, dag ${((new Date(today + "T12:00:00Z").getUTCDay() + 6) % 7) + 1} af 7 – indeværende uge er ikke færdig)`);
   L.push(`Seneste data hentet fra Garmin: ${p.last_sync_at ? p.last_sync_at.slice(0, 16).replace("T", " ") + " UTC" : "ukendt"}`);
@@ -99,7 +100,7 @@ export function buildReport(
       if (thisWeek >= first && thisWeek <= last) L.push(`Indeværende uge er programuge ${idx(thisWeek)} af ${total}. Næste uge (den der skal justeres) er programuge ${idx(nm)}.`);
       else if (thisWeek < first) L.push(`Programmet er ikke startet endnu. Første uge er ${first}.`);
       if (!phases.length) L.push("Faser er ikke angivet i programmet – udled opbygningen (grund/opbygning/top/nedtrapning) af mængde og intensitet, og angiv FASE-linjer i din blok.");
-      L.push("Uge;programuge;fase;fokus;planlagt t:mm;løb t:mm/km;cykel t:mm;svøm t:mm;øvrige t:mm;pas;hårde pas;gennemført");
+      L.push("Uge;programuge;fase;fokus;planlagt t:mm;løb t:mm/km;cykel t:mm;svøm t:mm;styrke t:mm;øvrige t:mm;pas;hårde pas;gennemført");
       for (let w = first; w <= last; w = addDays(w, 7)) {
         const wp = plan.filter((x) => x.day >= w && x.day <= addDays(w, 6));
         const min = (f: (x: PlanSession) => boolean) => wp.filter(f).reduce((a, x) => a + (x.duration_min ?? 0), 0);
@@ -113,7 +114,7 @@ export function buildReport(
         }
         const ph = phaseOf.get(w);
         const tag = w === thisWeek ? " ← NU" : w === nm ? " ← NÆSTE" : "";
-        L.push(`U${isoWeek(w)} (${w});${idx(w)};${ph?.phase ?? "–"};${ph?.focus ?? ""};${t(min(() => true))};${t(min((x) => x.sport === "run"))}/${f1(runKm)};${t(min((x) => x.sport === "bike"))};${t(min((x) => x.sport === "swim"))};${t(min((x) => x.sport === "other"))};${wp.length};${wp.filter(hard).length};${done}${tag}`);
+        L.push(`U${isoWeek(w)} (${w});${idx(w)};${ph?.phase ?? "–"};${ph?.focus ?? ""};${t(min(() => true))};${t(min((x) => x.sport === "run"))}/${f1(runKm)};${t(min((x) => x.sport === "bike"))};${t(min((x) => x.sport === "swim"))};${t(min((x) => x.sport === "strength"))};${t(min((x) => x.sport === "other"))};${wp.length};${wp.filter(hard).length};${done}${tag}`);
       }
       L.push("");
     }
@@ -165,14 +166,14 @@ export function buildReport(
     for (const s of SPORTS) {
       const b = w.bySport[s];
       if (!b.count) continue;
-      L.push(`  - ${SPORT_LABEL[s]}: ${b.count} stk, ${hm(b.duration_s)} t${s === "other" ? "" : `, ${kmTxt(b.distance_m)} km`}, belastning ${Math.round(b.load)} | ${zoneTxt(b.zones)}`);
+      L.push(`  - ${SPORT_LABEL[s]}: ${b.count} stk, ${hm(b.duration_s)} t${HAS_KM[s] ? `, ${kmTxt(b.distance_m)} km` : ""}, belastning ${Math.round(b.load)} | ${zoneTxt(b.zones)}`);
     }
   }
   L.push("");
   L.push("## KM PR. UGE (12 uger, nyeste sidst)");
-  L.push("Uge;Løb km;Cykel km;Svøm km;Øvrige timer");
+  L.push("Uge;Løb km;Cykel km;Svøm km;Styrke timer;Øvrige timer");
   for (const w of weeks) {
-    L.push(`${isoWeek(w.start)};${kmTxt(w.bySport.run.distance_m)};${kmTxt(w.bySport.bike.distance_m)};${kmTxt(w.bySport.swim.distance_m)};${hm(w.bySport.other.duration_s)}`);
+    L.push(`${isoWeek(w.start)};${kmTxt(w.bySport.run.distance_m)};${kmTxt(w.bySport.bike.distance_m)};${kmTxt(w.bySport.swim.distance_m)};${hm(w.bySport.strength.duration_s)};${hm(w.bySport.other.duration_s)}`);
   }
   L.push("");
 
@@ -236,8 +237,9 @@ export function buildReport(
   L.push("");
   if (kind === "program" || appMode) {
     L.push("");
-    L.push("Programblokkens format (én FASE-linje pr. uge, én linje pr. pas, hviledage udelades, dato = ÅÅÅÅ-MM-DD, sport = Løb/Cykel/Svøm/Øvrige):");
+    L.push("Programblokkens format (én FASE-linje pr. uge, én linje pr. pas, hviledage udelades, dato = ÅÅÅÅ-MM-DD, sport = Løb/Cykel/Svøm/Styrke/Øvrige):");
     L.push(PLAN_START);
+    L.push(`VERSION;${FORMAT_VERSION}`);
     L.push(PLAN_HEADER);
     L.push(`FASE;${nm};Opbygning 2;Mere volumen, ét tempopas`);
     L.push(`${nm};Løb;Rolig tur;45;8;Z2;Snakketempo`);
